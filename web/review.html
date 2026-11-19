@@ -47,6 +47,7 @@
   <span class="stat" id="stat">未加载</span>
   <div class="grow"></div>
   <button class="primary" id="export" disabled>导出已复核 CSV</button>
+  <button id="kbexport" disabled>导出知识库</button>
 </header>
 <div class="bar">
   <label class="mini">来源 <select id="fsrc"><option value="">全部</option></select></label>
@@ -92,6 +93,7 @@ function load(text){
   $('#fsrc').innerHTML='<option value="">全部</option>'+srcs.map(s=>`<option>${s}</option>`).join('');
   $('#bulkcat').innerHTML=TAX.map(t=>`<option>${t}</option>`).join('');
   $('#export').disabled=false;
+  $('#kbexport').disabled=false;
   render();
 }
 function filtered(){
@@ -176,6 +178,18 @@ $('#export').addEventListener('click',()=>{
   const out=[COLS.join(',')];
   RAW.forEach(r=>{ const c=CORR[key(r)]; const o={...r}; if(c){o.purpose_l1=c.l1;o.purpose_l2=c.l2;o.needs_review='0';} out.push(COLS.map(k=>cell(o[k])).join(',')); });
   download('classified_corrected.csv', out.join('\r\n'));
+});
+$('#kbexport').addEventListener('click',()=>{
+  // 把复核确认按对手方汇总成可移植知识库（供 billkit --knowledge / learn 使用）
+  const tally={};
+  RAW.forEach(r=>{const c=CORR[key(r)]; if(!c) return; const cp=(r.counterparty||'').trim(); if(!cp) return;
+    const k=cp+'\u0001'+c.l1+'\u0001'+(c.l2||''); tally[k]=(tally[k]||0)+1;});
+  const bycp={};
+  Object.keys(tally).forEach(k=>{const p=k.split('\u0001'); (bycp[p[0]]=bycp[p[0]]||[]).push({l1:p[1],l2:p[2],n:tally[k]});});
+  const merchants={};
+  Object.keys(bycp).forEach(cp=>{const arr=bycp[cp].sort((a,b)=>b.n-a.n);
+    merchants[cp]={l1:arr[0].l1,l2:arr[0].l2,count:arr.reduce((s,x)=>s+x.n,0)};});
+  download('knowledge.json', JSON.stringify({version:1,merchants:merchants},null,1));
 });
 function cell(v){v=(v??'').toString();return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}
 function download(name,text){const b=new Blob([text],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();}

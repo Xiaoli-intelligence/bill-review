@@ -108,6 +108,16 @@ def test_incremental_filter():
     assert info['dropped'] == 2 and info['since'] == '2025-01-05 00:00:00'
 
 
+def test_dedupe():
+    rows = [
+        {'datetime': '2025-01-01 00:00:00', 'amount': '10.00', 'type': 'expense', 'counterparty': 'A'},
+        {'datetime': '2025-01-01 00:00:00', 'amount': '10.0', 'type': 'expense', 'counterparty': 'A'},
+        {'datetime': '2025-01-02 00:00:00', 'amount': '10.00', 'type': 'expense', 'counterparty': 'A'},
+    ]
+    kept, removed = core.dedupe_rows(rows)
+    assert len(kept) == 2 and removed == 1, (len(kept), removed)
+
+
 def test_export_targets():
     out = tempfile.mkdtemp(prefix='billkit_exp_')
     assert _run_cli(['all', '--input', SAMPLE, '--out', out, '--targets', 'firefly', '--json']).returncode == 0
@@ -141,7 +151,7 @@ def test_cli_exit_codes():
 def main():
     tests = [test_sample_all, test_generic_adapter, test_wechat_adapter, test_alipay_adapter,
              test_knowledge_compounding, test_batch_idempotent_and_diff, test_incremental_filter,
-             test_export_targets, test_profile_targets, test_cli_exit_codes]
+             test_dedupe, test_export_targets, test_profile_targets, test_cli_exit_codes]
     passed = 0
     for t in tests:
         t()

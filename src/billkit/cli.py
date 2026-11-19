@@ -15,7 +15,7 @@
 import argparse, json, os, sys
 
 from . import __version__
-from .core import classify_rows, read_csv, write_classified, compute_stats
+from .core import classify_rows, read_csv, write_classified, compute_stats, dedupe_rows
 from . import adapters, exporters, classify_ai
 from .knowledge import load_knowledge, save_knowledge, learn_from_rows
 from . import batch as batchmod
@@ -49,6 +49,7 @@ def build_parser():
     c.add_argument('--out', required=True)
     c.add_argument('--knowledge', default=None)
     c.add_argument('--profile', default=None, help='运行配置包 json（提供默认 targets/knowledge）')
+    c.add_argument('--dedupe', action='store_true', help='跨渠道去重（同时间/金额/类型/对手方保留首现）')
     c.add_argument('--json', action='store_true')
 
     e = sub.add_parser('export', help='从 classified.csv 生成多目标导出')
@@ -63,6 +64,7 @@ def build_parser():
     a.add_argument('--out', required=True)
     a.add_argument('--knowledge', default=None)
     a.add_argument('--profile', default=None, help='运行配置包 json（提供默认 targets/knowledge）')
+    a.add_argument('--dedupe', action='store_true', help='跨渠道去重（同时间/金额/类型/对手方保留首现）')
     a.add_argument('--targets', default=None)
     a.add_argument('--incremental', default=None, help='上一批 batch.json，仅处理其窗口之后的新数据')
     a.add_argument('--no-batch', action='store_true', help='不写 batch.json 清单')
@@ -117,16 +119,22 @@ def dispatch(ns):
         return 0
     if ns.cmd == 'classify':
         source, rows = _load_input(ns.input)
+        dup = 0
+        if getattr(ns, 'dedupe', False):
+            rows, dup = dedupe_rows(rows)
         kb = load_knowledge(ns.knowledge)
         out = classify_rows(rows, knowledge=kb)
         os.makedirs(ns.out, exist_ok=True)
         p = write_classified(out, ns.out)
         st = compute_stats(out)
         obj = {'_json': ns.json, 'ok': True, 'source': source, 'rows': len(out),
-               'stats': st, 'classified': p}
-        _emit_json_or_human(obj, ['来源: %s' % source, '已分类: %d 条' % len(out),
-                                  '自动 %.1f%% / 待复核 %d (%s%%)' % (st['auto_pct'], st['review'], st['review_pct']),
-                                  '输出: ' + p])
+               'dedupe_removed': dup, 'stats': st, 'classified': p}
+        lines = ['来源: %s' % source, '已分类: %d 条' % len(out)]
+        if dup:
+            lines.append('去重移除: %d 条' % dup)
+        lines.append('自动 %.1f%% / 待复核 %d (%s%%)' % (st['auto_pct'], st['review'], st['review_pct']))
+        lines.append('输出: ' + p)
+        _emit_json_or_human(obj, lines)
         return 0
     if ns.cmd == 'export':
         rows = read_csv(ns.classified)
@@ -176,6 +184,9 @@ def _cmd_all(ns):
     if ns.incremental:
         prior = batchmod.read_manifest(ns.incremental)
         rows, inc = batchmod.filter_incremental(rows, prior)
+    dup = 0
+    if getattr(ns, 'dedupe', False):
+        rows, dup = dedupe_rows(rows)
     kb = load_knowledge(ns.knowledge)
     out = classify_rows(rows, knowledge=kb)
     os.makedirs(ns.out, exist_ok=True)
@@ -186,16 +197,19 @@ def _cmd_all(ns):
     if not ns.no_batch:
         params = {'targets': _targets(ns) or exporters.DEFAULT,
                   'knowledge': bool(ns.knowledge),
-                  'incremental': inc}
+                  'incremental': inc,
+                  'dedupe_removed': dup}
         mf = batchmod.make_manifest(ns.input, source, out, params, st,
                                    [k for k, v in produced.items() if v], __version__)
         manifest_path = batchmod.write_manifest(ns.out, mf)
     obj = {'_json': ns.json, 'ok': True, 'source': source, 'rows': len(out),
-           'stats': st, 'outputs': produced, 'incremental': inc, 'batch': manifest_path}
+           'dedupe_removed': dup, 'stats': st, 'outputs': produced, 'incremental': inc, 'batch': manifest_path}
     lines = ['来源: %s' % source,
              '批次: %d 条  |  自动 %.1f%%  |  待复核 %d (%s%%)' % (len(out), st['auto_pct'], st['review'], st['review_pct'])]
     if inc:
         lines.append('增量: 自 %s 起，保留 %d / 丢弃 %d' % (inc.get('since'), inc.get('kept'), inc.get('dropped')))
+    if dup:
+        lines.append('去重移除: %d 条' % dup)
     lines.append('导出: ' + ', '.join(k for k, v in produced.items() if v))
     if manifest_path:
         lines.append('批次清单: ' + manifest_path)

@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 
 __all__ = [
     "TAXONOMY", "classify_rows", "read_csv", "write_classified", "compute_stats",
-    "src_account", "kw_lookup",
+    "src_account", "kw_lookup", "dedupe_rows",
 ]
 
 TAXONOMY = ['餐饮','交通出行','购物日用','居住','生活服务','娱乐休闲','医疗健康',
@@ -197,6 +197,22 @@ def write_classified(rows, outdir):
         w = csv.DictWriter(f, fieldnames=cols, extrasaction='ignore'); w.writeheader()
         for r in rows: w.writerow(r)
     return path
+
+
+def dedupe_rows(rows):
+    """跨渠道去重：同一 (时间, 金额, 类型, 对手方) 只保留首现。
+
+    用于同一笔账被多渠道重复导出、或与已导入数据重复的场景。返回 (kept, removed)。
+    """
+    seen = set(); kept = []; removed = 0
+    for r in rows:
+        k = ((r.get('datetime') or '')[:19], '%.2f' % _amt(r.get('amount')),
+             (r.get('type') or '').strip(), (r.get('counterparty') or '').strip())
+        if k in seen:
+            removed += 1
+            continue
+        seen.add(k); kept.append(r)
+    return kept, removed
 
 
 def compute_stats(rows):

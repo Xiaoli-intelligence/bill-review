@@ -25,6 +25,8 @@ billkit diff build/older/batch.json build/batch.json
 
 # 运行配置包：固化默认 targets/knowledge，便于重复运行
 billkit all --input data/账单.csv --out build/ --profile profiles/bill.json
+# 跨渠道去重（同时间/金额/类型/对手方保留首现）
+billkit all --input data/账单.csv --out build/ --dedupe
 
 # 复核后沉淀知识库（下一批自动率上升）
 billkit learn --from classified_corrected.csv --knowledge build/knowledge.json
