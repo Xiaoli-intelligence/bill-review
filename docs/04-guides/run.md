@@ -23,6 +23,9 @@ billkit all --input data/账单.csv --out build/ --incremental build/older/batch
 # 对比两批
 billkit diff build/older/batch.json build/batch.json
 
+# 运行配置包：固化默认 targets/knowledge，便于重复运行
+billkit all --input data/账单.csv --out build/ --profile profiles/bill.json
+
 # 复核后沉淀知识库（下一批自动率上升）
 billkit learn --from classified_corrected.csv --knowledge build/knowledge.json
 

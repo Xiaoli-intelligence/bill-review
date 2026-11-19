@@ -1,0 +1,6 @@
+{
+  "name": "bill-default",
+  "targets": ["review", "mumu", "firefly", "beancount"],
+  "knowledge": null,
+  "note": "个人账单默认运行配置。非账单数据可另建 profile，并配套对应适配器与导出器。"
+}

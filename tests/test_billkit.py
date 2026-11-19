@@ -117,6 +117,19 @@ def test_export_targets():
     assert not os.path.exists(os.path.join(out, 'beancount.bean'))
 
 
+def test_profile_targets():
+    out = tempfile.mkdtemp(prefix='billkit_prof_')
+    prof = os.path.join(out, 'p.json')
+    with open(prof, 'w', encoding='utf-8') as f:
+        json.dump({'targets': ['firefly']}, f)
+    r = _run_cli(['all', '--input', SAMPLE, '--out', out, '--profile', prof, '--json'])
+    assert r.returncode == 0, r.stderr
+    d = json.loads(r.stdout)
+    assert set([k for k, v in d['outputs'].items() if v]) == {'firefly.csv'}, d['outputs']
+    assert os.path.exists(os.path.join(out, 'firefly.csv'))
+    assert not os.path.exists(os.path.join(out, 'beancount.bean'))
+
+
 def test_cli_exit_codes():
     r = _run_cli(['detect', '--input', '/nonexistent/bill.csv'])
     assert r.returncode == 2, (r.returncode, r.stderr)
@@ -128,7 +141,7 @@ def test_cli_exit_codes():
 def main():
     tests = [test_sample_all, test_generic_adapter, test_wechat_adapter, test_alipay_adapter,
              test_knowledge_compounding, test_batch_idempotent_and_diff, test_incremental_filter,
-             test_export_targets, test_cli_exit_codes]
+             test_export_targets, test_profile_targets, test_cli_exit_codes]
     passed = 0
     for t in tests:
         t()

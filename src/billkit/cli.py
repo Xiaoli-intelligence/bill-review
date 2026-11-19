@@ -48,18 +48,21 @@ def build_parser():
     c.add_argument('--input', required=True)
     c.add_argument('--out', required=True)
     c.add_argument('--knowledge', default=None)
+    c.add_argument('--profile', default=None, help='运行配置包 json（提供默认 targets/knowledge）')
     c.add_argument('--json', action='store_true')
 
     e = sub.add_parser('export', help='从 classified.csv 生成多目标导出')
     e.add_argument('--classified', required=True)
     e.add_argument('--out', required=True)
     e.add_argument('--targets', default=None, help='逗号分隔：review,mumu,firefly,beancount')
+    e.add_argument('--profile', default=None, help='运行配置包 json（提供默认 targets）')
     e.add_argument('--json', action='store_true')
 
     a = sub.add_parser('all', help='一站式：分类 + 导出 + 批次清单')
     a.add_argument('--input', required=True)
     a.add_argument('--out', required=True)
     a.add_argument('--knowledge', default=None)
+    a.add_argument('--profile', default=None, help='运行配置包 json（提供默认 targets/knowledge）')
     a.add_argument('--targets', default=None)
     a.add_argument('--incremental', default=None, help='上一批 batch.json，仅处理其窗口之后的新数据')
     a.add_argument('--no-batch', action='store_true', help='不写 batch.json 清单')
@@ -86,7 +89,23 @@ def _targets(ns):
     return [t.strip() for t in ns.targets.split(',') if t.strip()]
 
 
+def _apply_profile(ns):
+    """用运行配置包补默认 targets / knowledge（显式命令行参数优先）。"""
+    p = getattr(ns, 'profile', None)
+    if not p:
+        return
+    with open(p, encoding='utf-8') as f:
+        prof = json.load(f)
+    if not getattr(ns, 'targets', None) and prof.get('targets'):
+        t = prof['targets']
+        ns.targets = ','.join(t) if isinstance(t, list) else str(t)
+    if not getattr(ns, 'knowledge', None) and prof.get('knowledge'):
+        ns.knowledge = prof['knowledge']
+
+
 def dispatch(ns):
+    if ns.cmd in ('classify', 'export', 'all'):
+        _apply_profile(ns)
     if ns.cmd == 'version':
         print('billkit ' + __version__); return 0
     if ns.cmd == 'detect':

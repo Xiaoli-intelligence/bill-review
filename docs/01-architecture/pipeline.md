@@ -23,6 +23,7 @@ billkit 把"一次导入"当成**一等公民（batch）**，整条流水线围�
 - **新增来源**：在 `adapters/<src>.py` 暴露 `SOURCE / detect / parse`，补一组合成样本与 golden 测试。
 - **新增出口**：在 `exporters/<name>.py` 暴露 `NAME / OUTPUT / run`，补映射测试。
 - 核心零第三方依赖；xlsx 等靠 extras（`pip install billkit[xlsx]`）。
+- **运行配置包（profile）**：`--profile profiles/bill.json` 固化管理 `targets` / `knowledge`，便于重复运行；非账单场景可另建 profile 并配套适配器与导出器（同一引擎复用）。
 
 ## 批次不变量
 
