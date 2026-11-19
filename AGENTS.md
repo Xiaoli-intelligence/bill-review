@@ -37,11 +37,13 @@
 
 | 关心 | 权威源 |
 | --- | --- |
-| 分类 / 导出逻辑 | `src/billkit.py`（+ `src/ai_classify.py`） |
+| 核心包（分类/适配器/导出/批次/知识库） | `src/billkit/`（入口 `cli.py`；兼容 shim `src/ai_classify.py`） |
 | 复核 / 看板界面 | `web/review.html` / `web/dashboard.html` |
 | 字段与导出契约 | `docs/03-reference/` |
 | 文档入口 | `docs/README.md` |
 | 项目记忆 | 本文件 → `docs/06-memory/`（公共）+ `.local/`（私有） |
+
+> 运行：`pip install -e .` 后用 `billkit`；或 `PYTHONPATH=src python3 -m billkit`。自检 `bash scripts/verify.sh`。
 
 ## 4. 记忆体系与维护
 

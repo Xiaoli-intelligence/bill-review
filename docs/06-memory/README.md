@@ -16,6 +16,7 @@ billkit 的长期记忆分四层，各司其职、单一事实源：
 - [工作原则（许愿式编程 / 全权代理）](01-working-principles.md)
 - [产品原则（批量处理是能力不是定位）](02-product-principles.md)
 - [决策记录](03-decisions.md)
+- [术语表](04-glossary.md)
 
 ## 维护规则
 

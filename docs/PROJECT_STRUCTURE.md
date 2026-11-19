@@ -7,11 +7,12 @@
 
 ```text
 bill-review/
-├── src/              核心 CLI（billkit：清洗/分类/导出）
+├── src/billkit/      核心包（core/adapters/exporters/batch/knowledge + CLI；pip 可安装）
 ├── web/              本地前端（review.html / dashboard.html，纯前端、零依赖）
-├── sample/           合成示例数据（仅此入库，供开箱演示）
+├── sample/           合成示例（ledger.sample.csv + raw/ 原始导出样本，仅此入库）
 ├── tests/            测试
 ├── scripts/          校验与编排脚本
+├── pyproject.toml    打包与入口（console: billkit）
 ├── docs/             文档（编号分区，见 docs/README.md；06-memory 为项目记忆）
 ├── data/             真实账单（.gitignore，绝不入库）
 ├── build/            生成产物（.gitignore）
@@ -25,7 +26,8 @@ bill-review/
 ## 所有权
 | Concern | 维护源 | 消费方 |
 | --- | --- | --- |
-| 分类/导出逻辑 | `src/billkit.py` | CLI、web 复核 |
+| 分类/导出逻辑 | `src/billkit/`（core / exporters） | CLI、web 复核 |
+| 来源适配 / 批次 / 知识库 | `src/billkit/adapters` · `batch.py` · `knowledge.py` | CLI |
 | 复核/看板界面 | `web/` | 本地浏览器打开 |
 | 字段与导出契约 | `docs/03-reference/` | 开发与贡献者 |
 | 项目记忆 | `AGENTS.md` + `docs/06-memory/` | 所有 AI 会话与维护者 |

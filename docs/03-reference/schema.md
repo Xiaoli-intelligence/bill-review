@@ -28,3 +28,14 @@ TAXONOMY：餐饮 交通出行 购物日用 居住 生活服务 娱乐休闲 医
 
 ## 输出（classified.csv 追加）
 purpose_l1 / purpose_l2 / confidence / classify_by / needs_review / account（详见 architecture/classification.md）。
+
+## 输入来源（适配器）
+`billkit` 按表头指纹自动识别输入格式（见 `src/billkit/adapters/`）：
+
+| 来源 | 识别特征 | 说明 |
+| --- | --- | --- |
+| `wechat` | 含「交易时间 / 交易对方 / 收·支」且带「交易类型 / 商户单号」等 | 微信支付账单明细，可含前导说明行 |
+| `alipay` | 含「交易时间 / 交易对方 / 收·支」且带「交易分类 / 商品说明 / 交易订单号」 | 支付宝账单 |
+| `generic` | 含标准列 `source / datetime / amount / type / counterparty` | 已规范化 CSV（招行/工行等先整理成此格式） |
+
+适配器契约：`SOURCE / detect(headers)->bool / parse(rows)->规范化行`。新增来源只需加一个模块 + 一组合成样本 + golden 测试。

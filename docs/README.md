@@ -9,6 +9,7 @@
 | 需求 | 权威入口 |
 | --- | --- |
 | 了解系统设计与信息架构 | [架构总览](01-architecture/README.md) |
+| 批处理流水线与插件点 | [流水线架构](01-architecture/pipeline.md) |
 | 信息架构与命名/分层规范 | [信息架构规范](01-architecture/information-architecture.md) |
 | 分类算法怎么工作 | [分类设计](01-architecture/classification.md) |
 | AI 预分类（本地模型） | [AI 预分类](01-architecture/ai-classification.md) |

@@ -1,36 +1,48 @@
-# billkit · 中文个人账单治理
+# billkit · 中文个人账单批量 ETL
 
-把微信 / 支付宝 / 招商银行 / 工商银行 等导出的**脏账单**，清洗成**分好类、可复核、可多目标导入**的干净账本。离线、纯本地、可开源。
+把微信 / 支付宝 / 招行 / 工商银行 等导出的**脏账单**，批量化清洗成**分好类、可复核、可多目标导入**的干净账本。离线、纯本地、可开源。
 
 ## 能力
-- 多源账单标准化（微信/支付宝/招行/工行）
-- 跨渠道去重
-- 四级用途分类（交易类型映射 + 商户规则 + 同商户先验 + 待人工）
+- 多源账单接入：微信 / 支付宝原始导出**自动识别格式**；银行账目整理为规范化 CSV 即可（适配器插件化，易于扩展）
+- 跨渠道去重（可选）
+- 四级用途分类（交易类型映射 + 商户规则 + 同商户先验 + **知识库叠加** + 待人工）
 - 本地复核界面（按对手方批量打分类）+ 可视化看板
-- 一键导出：木木记账模板 / Firefly III CSV / beancount 文本账本
+- **商户知识库**：复核结果沉淀为可移植 JSON，下一批自动率上升
+- **批次（batch）**：每次导入生成清单，支持幂等、增量、diff
+- 一键导出：木木记账模板 / Firefly III CSV / beancount（`--targets` 可选）
+
+## 安装与快速开始
+```bash
+pip install -e .                                # 安装 billkit 命令（导出 xlsx 用 pip install -e '.[xlsx]'）
+billkit all --input sample/ledger.sample.csv --out build/
+# 免安装等价：PYTHONPATH=src python3 -m billkit all --input sample/ledger.sample.csv --out build/
+# 复核：浏览器打开 web/review.html，选 build/classified.csv
+# 看板：浏览器打开 web/dashboard.html，选 build/classified.csv
+```
+
+## 常用命令
+```bash
+billkit detect  --input sample/raw/wechat.raw.csv            # 识别来源格式
+billkit all     --input data/账单.csv --out build/ --knowledge build/knowledge.json
+billkit export  --classified build/classified.csv --out build/ --targets firefly,beancount
+billkit learn   --from classified_corrected.csv --knowledge build/knowledge.json
+billkit ai      --provider openai --classified build/classified.csv --out build/classified.csv
+billkit diff    build/older/batch.json build/batch.json
+```
 
 ## 目录（canonical layout）
 ```text
 bill-review/
-├── src/        核心 CLI（billkit）
-├── web/        本地前端（review / dashboard，纯前端零依赖）
-├── sample/     合成示例（仅此入库）
-├── tests/      测试
-├── scripts/    校验与编排
-├── docs/       文档中心（编号分区）
-├── data/       真实账单（.gitignore，绝不入库）
-├── build/      生成产物（.gitignore）
+├── src/billkit/  核心包（core / adapters / exporters / batch / knowledge / CLI）
+├── web/          本地前端（review / dashboard，纯前端零依赖）
+├── sample/       合成示例（ledger.sample.csv + raw/ 原始导出样本）
+├── tests/        测试
+├── scripts/      校验与编排
+├── docs/         文档中心（编号分区）
+├── pyproject.toml
 └── README.md
 ```
-目录与所有权见 [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md)；全部文档入口见 [docs/README.md](docs/README.md)。
-
-## 快速开始
-```bash
-pip install -r requirements.txt
-python3 src/billkit.py all --input sample/ledger.sample.csv --out build/
-# 复核：浏览器打开 web/review.html，选 build/classified.csv
-# 看板：浏览器打开 web/dashboard.html，选 build/classified.csv
-```
+目录与所有权见 [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md)；全部文档入口见 [docs/README.md](docs/README.md)；项目记忆见 [AGENTS.md](AGENTS.md)。
 
 ## 预览
 看板：
