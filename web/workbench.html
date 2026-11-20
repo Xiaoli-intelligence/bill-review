@@ -263,14 +263,14 @@ function saveAsView(name){
 
 /* ---------- 导航 ---------- */
 const NAV=[
-  {group:'工作台',items:[['dashboard','总览','▦'],['inbox','待办','☑']]},
-  {group:'导入',items:[['ingest','新建导入','⇪'],['batches','批次','▤'],['sources','来源与映射','⇄']]},
-  {group:'交易',items:[['transactions','全部交易','≡']]},
-  {group:'分类库',items:[['taxonomy','分类体系','❏'],['rules','商户规则','⌗'],['ai','AI 分类','✦']]},
+  {group:'工作台',items:[['dashboard','经营总览','▦'],['inbox','待办提醒','☑']]},
+  {group:'导入',items:[['ingest','数据导入','⇪'],['batches','批次管理','▤'],['sources','来源映射','⇄']]},
+  {group:'交易',items:[['transactions','交易明细','≡']]},
+  {group:'分类库',items:[['taxonomy','分类体系','❏'],['rules','商户规则','⌗'],['ai','智能分类','✦']]},
   {group:'报表',items:[['reports','收支看板','▥']]},
-  {group:'导出',items:[['export','导出到账本','⇩'],['exports','导出记录','▦']]},
+  {group:'导出',items:[['export','台账导出','⇩'],['exports','导出记录','▦']]},
 ];
-const SYS=[['settings','偏好','⚙'],['data','数据与隐私','🔒']];
+const SYS=[['settings','偏好设置','⚙'],['data','数据隐私','🔒']];
 function renderNav(){
   $('#nav').innerHTML=NAV.map(g=>`<div class="grp"><div class="gl">${g.group}</div>${g.items.map(([r,l,ic])=>`<div class="item${S.route===r?' on':''}" data-route="${r}"><span>${ic}</span>${l}</div>`).join('')}</div>`).join('');
   $('#tail').innerHTML=SYS.map(([r,l,ic])=>`<div class="item${S.route===r?' on':''}" data-route="${r}" style="display:flex;gap:8px;padding:7px 10px;border-radius:7px;color:var(--dim);cursor:pointer"><span>${ic}</span>${l}</div>`).join('');
