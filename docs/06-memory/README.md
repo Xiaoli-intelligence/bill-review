@@ -17,6 +17,7 @@ billkit 的长期记忆分四层，各司其职、单一事实源：
 - [产品原则（批量处理是能力不是定位）](02-product-principles.md)
 - [决策记录](03-decisions.md)
 - [术语表](04-glossary.md)
+- [项目上下文速览](05-project-context.md)
 
 ## 维护规则
 

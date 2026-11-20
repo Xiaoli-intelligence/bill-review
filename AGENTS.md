@@ -45,6 +45,7 @@
 | 数据库迁移 | `migrations/V*__*.sql` + `flyway.conf`；命令 `billkit migrate`；见 `docs/01-architecture/database-migrations.md` |
 | 复核 / 看板界面（轻量兼容视图） | `web/review.html` / `web/dashboard.html` |
 | 字段与导出契约 | `docs/03-reference/` |
+| 表格在线处理 / 组件选型参考 | `docs/03-reference/ui-table-component.md` |
 | 文档入口 | `docs/README.md` |
 | 项目记忆 | 本文件 → `docs/06-memory/`（公共）+ `.local/`（私有） |
 
