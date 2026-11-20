@@ -1,0 +1,42 @@
+/* ==========================================================================
+   billkit 工作台 · 设计 Token（旧变量名兼容 + 修正后的取值）
+   组件样式复用现有类名（.card/.chip/.badge/.tablewrap/... ），本层只供值。
+   对比度：正文 ≥4.5:1；warn 已加深到可作正文。金额统一 2 位小数（见 core.money）。
+   ========================================================================== */
+:root {
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --bg: #fafafa;
+  --panel: #ffffff;
+  --panel2: #f5f6f8;
+  --line: #e7e9ee;
+  --line2: #d6d9e0;
+
+  --fg: #14181f;
+  --dim: #5f6777;      /* 5.69:1 */
+  --dim2: #6b7383;     /* ~5.0:1（原 3.42:1 已修正） */
+
+  --primary: #2e4eb8;
+  --primary-fg: #ffffff;
+  --accent: var(--primary);
+  --accent-soft: rgba(46, 78, 184, 0.08);
+  --accent-hover: #2741a0;
+
+  --ok: #288060;       /* 4.83:1 */
+  --warn: #a2620a;     /* 加深，可作正文 */
+  --pink: #a63a63;
+  --exp: #b3261e;      /* 5.9:1 */
+  --inc: #1f7a4d;      /* 5.3:1 */
+  --neu: #5b6270;
+
+  --radius: 10px;
+  --r-container: 10px;
+  --r-control: 8px;
+  --r-pill: 999px;
+
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-6: 24px; --sp-8: 32px;
+  --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px; --fs-24: 24px; --fs-32: 32px;
+
+  color-scheme: light;
+}

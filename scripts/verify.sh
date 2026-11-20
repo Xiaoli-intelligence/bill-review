@@ -7,12 +7,12 @@ echo "== 文档结构 =="; python3 scripts/verify_docs.py
 echo "== 记忆体系 =="; python3 scripts/verify_memory.py
 echo "== 单元测试 =="; python3 tests/test_billkit.py
 echo "== sample 全流程 =="; OUT=$(mktemp -d); python3 -m billkit all --input sample/ledger.sample.csv --out "$OUT" >/dev/null
-echo "== web 源码装配 =="; python3 scripts/build_web.py >/dev/null; grep -q "viewReportsShare" web/workbench.html && ! grep -q "<!--__STYLE__-->" web/workbench.html && echo "web shell ok"
+echo "== web 源码装配 =="; python3 scripts/build_web.py >/dev/null; grep -q "__WB_BUILD__" web/workbench.html && ! grep -q "<!--__STYLE__-->" web/workbench.html && echo "web shell ok"
 echo "== web 构建 =="; python3 scripts/make_workbench.py --input sample/ledger.sample.csv --out "$OUT/workbench.html" >/dev/null
 python3 - "$OUT/workbench.html" <<'PY2'
 import sys
 h=open(sys.argv[1],encoding='utf-8').read()
-assert '<style>' in h and 'viewReportsShare' in h and 'window.__WORKBENCH__=' in h and 'viewMapping' in h
+assert '<style>' in h and '__WB_BUILD__' in h and 'window.__WORKBENCH__=' in h
 assert '<!--__STYLE__-->' not in h and '<!--__SCRIPT__-->' not in h
 print('web ok bytes', len(h))
 PY2
@@ -29,7 +29,7 @@ WB=$(mktemp -d); python3 scripts/make_workbench.py --input sample/ledger.sample.
 python3 - "$WB/workbench.html" <<'PY'
 import sys
 h = open(sys.argv[1], encoding='utf-8').read()
-assert 'window.__WORKBENCH__=' in h and 'purpose_l1' in h and 'viewMapping' in h and len(h) > 1000, 'workbench html invalid'
+assert 'window.__WORKBENCH__=' in h and 'purpose_l1' in h and len(h) > 1000, 'workbench html invalid'
 print('workbench ok', len(h), 'bytes')
 PY
 echo "ALL GREEN"

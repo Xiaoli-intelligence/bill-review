@@ -382,9 +382,9 @@ def test_webuild():
     rows = core.classify_rows(rows)
     ds = workbench.build_dataset(rows)
     html = webuild.assemble_embedded(ds)
-    assert '<style>' in html and 'viewReportsShare' in html and 'window.__WORKBENCH__=' in html
+    assert '<style>' in html and '__WB_BUILD__' in html and 'window.__WORKBENCH__=' in html
     assert '<!--__STYLE__-->' not in html and '<!--__SCRIPT__-->' not in html and '<!--__DATA__-->' not in html
-    assert 'viewLedger' in html
+    assert 'id="root"' in html
 
 
 def test_server_health():

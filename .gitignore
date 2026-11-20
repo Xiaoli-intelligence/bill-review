@@ -15,3 +15,9 @@ dist/
 **/real/
 *.real.csv
 sample/*.real.*
+
+# 前端工程化
+web/node_modules/
+!web/dist/
+!web/dist/**
+web/.npmcache/
