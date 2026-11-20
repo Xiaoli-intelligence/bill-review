@@ -232,12 +232,50 @@ def test_firefly_conformance():
     assert len(rows) > 0 and 'date' in fields, fields
 
 
+def test_firefly_live_import_stub():
+    """用本地 HTTP 桩验证 Firefly REST 导入路径端到端可用（无需真实实例）。"""
+    import threading, http.server, socketserver, csv as _csv
+    from billkit.exporters import firefly
+    posted = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            n = int(self.headers.get('Content-Length', 0))
+            posted.append(self.rfile.read(n))
+            self.send_response(200); self.send_header('Content-Type', 'application/json'); self.end_headers()
+            self.wfile.write(b'{"data":{}}')
+
+        def do_GET(self):
+            self.send_response(200); self.send_header('Content-Type', 'application/json'); self.end_headers()
+            self.wfile.write(('{"meta":{"pagination":{"total":%d}}}' % len(posted)).encode())
+
+    srv = socketserver.TCPServer(('127.0.0.1', 0), H)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    out = tempfile.mkdtemp(prefix='billkit_ffstub_')
+    csvp = os.path.join(out, 'ff.csv')
+    with open(csvp, 'w', newline='', encoding='utf-8') as f:
+        w = _csv.writer(f)
+        w.writerow(['date', 'amount', 'description', 'category', 'source_account', 'destination_account', 'type'])
+        w.writerow(['2025-06-01', '10.00', '测试', '餐饮', '', '', 'withdrawal'])
+        w.writerow(['2025-06-02', '20.00', '测试2', '交通出行', '', '', 'withdrawal'])
+    try:
+        ok, msg = firefly.live_import(csvp, 'http://127.0.0.1:%d' % port, 'tok')
+    finally:
+        srv.shutdown()
+    assert ok == 2, (ok, msg)
+    assert '总数=2' in msg, msg
+
+
 def main():
     tests = [test_sample_all, test_generic_adapter, test_wechat_adapter, test_alipay_adapter,
              test_knowledge_compounding, test_batch_idempotent_and_diff, test_incremental_filter,
              test_dedupe, test_export_targets, test_profile_targets, test_cli_exit_codes,
              test_icbc_adapter_csv, test_cmb_adapter_csv, test_excel_roundtrip, test_gbk_alipay,
-             test_mapping_adapter, test_cli_mapping, test_firefly_conformance]
+             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub]
     passed = 0
     for t in tests:
         t()

@@ -9,7 +9,7 @@
 - **非账单 profile**：列映射适配器 `adapters/mapping.py` + `--mapping`；`profiles/statement.example.json` / `statement.mapping.json` + `sample/raw/statement.raw.csv` 示范任意表头复用同一引擎。
 
 ## 验收（可复跑）
-- `bash scripts/verify.sh` 全绿：18 项单测（含 icbc/cmb/excel/gbk/mapping/firefly）+ sample 全流程 + firefly 契约 + beancount 0 错误。
+- `bash scripts/verify.sh` 全绿：19 项单测（含 icbc/cmb/excel/gbk/mapping/firefly，以及 Firefly REST 导入的本地 HTTP 桩端到端测试）+ sample 全流程 + firefly 契约 + beancount 0 错误。
 - 真实原始导出直跑（本地、不入库）：微信 xlsx 2238 条自动 91.0%；支付宝 GBK 1031 条自动 99.7%；工行 xlsx 512 条自动 77.5%；招行 xlsx 333 条自动 81.1%；均产出 firefly.csv + beancount.bean。
 
 ## 说明

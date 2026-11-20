@@ -16,6 +16,6 @@
 11. ~~**非账单 profile**：列映射适配器 `--mapping` + `profiles/statement.example.json`。~~ ✅ 2026-11-20
 
 ## 待办
-1. Firefly 实机端到端（需一台可访问的 Firefly 实例；脚本已就绪，`--import` 即跑）。
+1. Firefly **真实实例**端到端（导入路径已用本地 HTTP 桩端到端通过；给 `FIREFLY_URL`/`FIREFLY_TOKEN` + `--import` 即跑真实实例）。
 2. 更多来源适配器（如杭州银行 .xls 明细、其他银行 CSV）。
 3. 非账单完整 taxonomy（发票/对账单自有分类体系，目前复用默认一级分类）。

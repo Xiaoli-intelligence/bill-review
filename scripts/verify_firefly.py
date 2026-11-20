@@ -26,41 +26,12 @@ def gen(input_path, outdir):
 
 
 def live_import(csv_path):
-    url = os.environ.get('FIREFLY_URL', '').rstrip('/')
-    token = os.environ.get('FIREFLY_TOKEN', '')
-    if not url or not token:
-        return None, '未配置 FIREFLY_URL/FIREFLY_TOKEN，跳过实机导入'
-    import csv as _csv
-    with open(csv_path, encoding='utf-8-sig') as f:
-        rows = list(_csv.DictReader(f))
-    ok = 0
-    for r in rows:
-        body = {'transactions': [{
-            'type': r['type'], 'date': r['date'], 'amount': str(r['amount']),
-            'description': r.get('description') or '',
-            'category_name': r.get('category') or None,
-        }]}
-        req = urllib.request.Request(url + '/api/v1/transactions',
-                                     data=json.dumps(body).encode('utf-8'),
-                                     headers={'Content-Type': 'application/json',
-                                              'Authorization': 'Bearer ' + token,
-                                              'Accept': 'application/json'})
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                if 200 <= resp.status < 300:
-                    ok += 1
-        except Exception as e:
-            return ok, '导入第%d条失败: %s' % (ok + 1, e)
-    # 读回总数
-    try:
-        req = urllib.request.Request(url + '/api/v1/transactions?limit=1',
-                                     headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/json'})
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            meta = json.load(resp).get('meta', {}).get('pagination', {})
-        total = meta.get('total')
-    except Exception:
-        total = None
-    return ok, '已导入 %d 条；服务端交易总数=%s' % (ok, total)
+    import os as _os
+    sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), 'src'))
+    from billkit.exporters import firefly
+    url = _os.environ.get('FIREFLY_URL', '')
+    token = _os.environ.get('FIREFLY_TOKEN', '')
+    return firefly.live_import(csv_path, url, token)
 
 
 def main():
