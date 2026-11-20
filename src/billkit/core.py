@@ -243,6 +243,10 @@ def classify_rows(rows, knowledge=None):
                 hit = kw_lookup(cat)
                 if hit: L1, L2 = hit[0], '退款'; conf = 0.8; by = 'refund'
                 else: L1, L2 = '退款/冲正', None; conf = 0.6; by = 'refund'
+        elif cat == '转账':
+            L1, L2 = '人情往来', '转账'; conf = 0.8; by = 'rule'
+        elif cat == '群收款':
+            L1, L2 = '人情往来', '群收款'; conf = 0.8; by = 'rule'
         elif cat in TRANSFER or t == 'neutral':
             L1 = '转账还款'; L2 = TRANSFER.get(cat, '账户互转'); conf = 0.85; by = 'transfer'
         elif cat in INVEST:

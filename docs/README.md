@@ -15,6 +15,7 @@
 | AI 预分类（本地模型） | [AI 预分类](01-architecture/ai-classification.md) |
 | 分类→复核→导出怎么走 | [复核闭环](02-workflow/review-loop.md) |
 | 如何审阅、修改、看收支、处理红包 | [审阅与修改指引](02-workflow/review-guide.md) |
+| 有哪些看板、怎么排版 | [仪表盘清单与排版](plans/dashboard-inventory.md) |
 | 输入输出字段 | [字段规范](03-reference/schema.md) |
 | 导出到 木木/Firefly/beancount | [导出目标映射](03-reference/export-targets.md) |
 | Firefly 导入与联调 | [Firefly 导入](03-reference/firefly-import.md) |

@@ -371,7 +371,9 @@ def test_own_account_transfer_neutral():
     c = core.classify_rows([_row('某', '还款', 'expense', '', '800.00')], knowledge={})[0]
     assert c['type'] == 'neutral' and c['purpose_l1'] == '转账还款', c
     d = core.classify_rows([_row('某', '转账', 'expense', '', '100.00')], knowledge={})[0]
-    assert d['type'] == 'expense', d  # 人对人转账：保留在收支（不按自己账户互转处理）
+    assert d['type'] == 'expense' and d['purpose_l1'] == '人情往来', d  # 人对人转账算支出
+    e = core.classify_rows([_row('某', '群收款', 'expense', '', '50.00')], knowledge={})[0]
+    assert e['type'] == 'expense' and e['purpose_l1'] == '人情往来', e
 
 
 def main():
