@@ -1,11 +1,14 @@
 # -*- coding: utf-8 -*-
-"""server.app — 后端 HTTP 服务（Python 标准库，无第三方依赖）。
+"""server.app — 后端 HTTP 服务（Python 标准库，无第三方依赖）。按 SSOS 账号隔离数据。
 
-- 服务端渲染首页（同日注入数据）+ 静态资源 /src；
+- 服务端渲染首页（注入当前账号的数据）+ 静态资源 /src；
 - REST API：/api/bootstrap、/api/health、/api/budget、/api/rows/{id}、/api/rows、/api/export；
-- 数据落 SQLite（build/billkit.db），复核/预算等改动持久化。
+- 账号解析：
+  * 设 BILLKIT_DEV_ACCOUNT → 强制该账号（本地联调）；
+  * 未设 BILLKIT_AUTH_BASE → 本地单机模式，账号取 BILLKIT_LOCAL_ACCOUNT（默认 local）；
+  * 设了 BILLKIT_AUTH_BASE → 生产模式，用浏览器 Cookie 调 SSOS /api/auth/session 换出邮箱作为账号，未登录则 /api/* 401。
 """
-import json, mimetypes, os, tempfile, urllib.parse, webbrowser
+import hashlib, json, mimetypes, os, tempfile, time, urllib.parse, urllib.request, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 from .. import adapters, core, workbench, webuild
@@ -13,6 +16,7 @@ from ..knowledge import load_knowledge
 from . import store
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+_AUTH_CACHE = {}  # cookie-hash -> (email, expiry_ts)
 
 
 def _load_rows(inputs=None, classified=None, knowledge=None):
@@ -60,13 +64,42 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def _account(self):
+        dev = os.environ.get('BILLKIT_DEV_ACCOUNT', '').strip()
+        if dev:
+            return dev
+        base = os.environ.get('BILLKIT_AUTH_BASE', '').strip()
+        if not base:
+            return os.environ.get('BILLKIT_LOCAL_ACCOUNT', 'local')
+        cookie = self.headers.get('Cookie')
+        if not cookie:
+            return None
+        key = hashlib.sha1(cookie.encode('utf-8')).hexdigest()
+        now = time.time()
+        hit = _AUTH_CACHE.get(key)
+        if hit and hit[1] > now:
+            return hit[0]
+        try:
+            req = urllib.request.Request(base.rstrip('/') + '/api/auth/session', headers={'Cookie': cookie})
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                data = json.loads(resp.read().decode('utf-8'))
+            email = ((data.get('user') or {}).get('email') or '').strip()
+            if email:
+                _AUTH_CACHE[key] = (email, now + 60)
+                return email
+        except Exception:
+            return None
+        return None
+
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         path = u.path
         q = urllib.parse.parse_qs(u.query)
         if path in ('/', '/index.html'):
-            ds = store.bootstrap(self.DB)
-            html = webuild.assemble(ds, embedded=False, budget=store.get_budget(self.DB))
+            acct = self._account()
+            ds = store.bootstrap(self.DB, acct) if acct else workbench.build_dataset([])
+            budget = store.get_budget(self.DB, acct) if acct else 0
+            html = webuild.assemble(ds, embedded=False, budget=budget)
             b = html.encode('utf-8')
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -78,16 +111,23 @@ class Handler(BaseHTTPRequestHandler):
             rel = path[len('/src/'):]
             full = os.path.normpath(os.path.join(ROOT, 'web', 'src', rel))
             if not full.startswith(os.path.join(ROOT, 'web', 'src') + os.sep):
-                self._json({'ok': False, 'error': 'forbidden'}, 403); return
+                self._json({'ok': False, 'error': 'forbidden'}, 403)
+                return
             return self._file(full)
         if path == '/api/health':
-            return self._json({'ok': True, 'service': 'billkit', 'rows': len(store.bootstrap(self.DB)['rows'])})
+            acct = self._account()
+            if acct:
+                return self._json({'ok': True, 'service': 'billkit', 'rows': len(store.bootstrap(self.DB, acct)['rows'])})
+            return self._json({'ok': True, 'service': 'billkit'})
+        acct = self._account()
+        if not acct:
+            return self._json({'ok': False, 'error': 'unauthorized'}, 401)
         if path == '/api/bootstrap':
-            return self._json(store.bootstrap(self.DB))
+            return self._json(store.bootstrap(self.DB, acct))
         if path == '/api/budget':
-            return self._json({'value': store.get_budget(self.DB)})
+            return self._json({'value': store.get_budget(self.DB, acct)})
         if path == '/api/export':
-            return self._export(q.get('target', ['firefly'])[0])
+            return self._export(q.get('target', ['firefly'])[0], acct)
         self._json({'ok': False, 'error': 'not found'}, 404)
 
     def do_POST(self):
@@ -97,21 +137,24 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(n).decode('utf-8') or '{}')
         except Exception:
             body = {}
+        acct = self._account()
+        if not acct:
+            return self._json({'ok': False, 'error': 'unauthorized'}, 401)
         if u.path == '/api/budget':
-            return self._json({'ok': True, 'value': store.set_budget(self.DB, body.get('value'))})
+            return self._json({'ok': True, 'value': store.set_budget(self.DB, body.get('value'), acct)})
         if u.path == '/api/rows':
-            return self._json({'ok': True, 'row': store.add_row(self.DB, body)})
+            return self._json({'ok': True, 'row': store.add_row(self.DB, body, acct)})
         if u.path.startswith('/api/rows/'):
             rid = urllib.parse.unquote(u.path[len('/api/rows/'):])
-            r = store.update_row(self.DB, rid, body)
+            r = store.update_row(self.DB, rid, body, acct)
             if r is None:
                 return self._json({'ok': False, 'error': 'row not found'}, 404)
             return self._json({'ok': True, 'row': r})
         self._json({'ok': False, 'error': 'not found'}, 404)
 
-    def _export(self, target):
+    def _export(self, target, account):
         from ..exporters import run_exporters, EXPORTERS
-        ds = store.bootstrap(self.DB)
+        ds = store.bootstrap(self.DB, account)
         rows = ds['rows']
         tmp = tempfile.mkdtemp(prefix='billkit_export_')
         produced = run_exporters(rows, tmp, [target] if target in EXPORTERS else None)
@@ -126,13 +169,15 @@ def run(inputs=None, classified=None, db=None, host='127.0.0.1', port=8787,
     db = db or os.path.join(ROOT, 'build', 'billkit.db')
     rows = _load_rows(inputs, classified, knowledge)
     if rows is not None:
+        account = (os.environ.get('BILLKIT_DEV_ACCOUNT', '').strip()
+                   or os.environ.get('BILLKIT_LOCAL_ACCOUNT', 'local'))
         manifest = None
         if batch and os.path.exists(batch):
             from ..batch import read_manifest
             manifest = read_manifest(batch)
         ds = workbench.build_dataset(rows, batch=manifest)
-        store.ingest(db, ds)
-        print('已导入 %d 行到 %s' % (len(rows), db))
+        store.ingest(db, ds, account=account)
+        print('已导入 %d 行到 %s（账号 %s）' % (len(rows), db, account))
     elif not os.path.exists(db):
         raise SystemExit('数据库不存在且未提供 --input/--classified：%s' % db)
     Handler.DB = db
