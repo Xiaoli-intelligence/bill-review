@@ -471,7 +471,9 @@ def dedupe_rows(rows):
 
 
 def compute_stats(rows):
-    rq = [r for r in rows if r.get('needs_review') == '1']
+    def _truthy(v):
+        return v in (True, 1, '1', 'true', 'True', 'yes')
+    rq = [r for r in rows if _truthy(r.get('needs_review'))]
     return {
         'total': len(rows), 'review': len(rq), 'auto': len(rows) - len(rq),
         'review_pct': round(len(rq) * 100 / max(len(rows), 1), 1),
