@@ -37,6 +37,38 @@ function saveJSON(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}
 let PREFS = loadJSON(PKEY,{});
 let SAVED_VIEWS = loadJSON(VKEY,[]);
 
+/* ---------- 分类：基础 TAX ∪ 自定义（持久化在 localStorage） ---------- */
+const TAX_L1_CUSTOM_KEY='billkit_wb_tax_l1_custom';
+const TAX_L2_KEY='billkit_wb_tax_l2';
+function taxCustomL1(){const a=loadJSON(TAX_L1_CUSTOM_KEY,[]);return Array.isArray(a)?a:[];}
+function saveCustomL1(a){saveJSON(TAX_L1_CUSTOM_KEY,a||[]);}
+function taxL1(){
+  const seen=new Set(), out=[];
+  (TAX||[]).concat(taxCustomL1()).forEach(t=>{t=(t==null?'':String(t)).trim();if(t&&!seen.has(t)){seen.add(t);out.push(t);}});
+  return out;
+}
+function addCustomL1(name){name=(name==null?'':String(name)).trim();if(!name)return '';const arr=taxCustomL1();if(taxL1().indexOf(name)<0){arr.push(name);saveCustomL1(arr);}return name;}
+function delCustomL1(name){saveCustomL1(taxCustomL1().filter(x=>x!==name));}
+function isCustomL1(name){return taxCustomL1().indexOf(name)>=0;}
+// 二级：基础（从现有行数据里取该一级已用过的二级）∪ 自定义（billkit_wb_tax_l2[一级]）
+function baseL2(l1){const s=new Set();ROWS.forEach(r=>{if(r.purpose_l1===l1&&r.purpose_l2)s.add(String(r.purpose_l2).trim());});return [...s].filter(Boolean);}
+function taxL2All(l1){const custom=(loadJSON(TAX_L2_KEY,{})[l1])||[];const seen=new Set(),out=[];baseL2(l1).concat(custom).forEach(t=>{t=(t==null?'':String(t)).trim();if(t&&!seen.has(t)){seen.add(t);out.push(t);}});return out;}
+// 下拉选项：purpose_l1 用合并列表，其余沿用字段自身 options
+function mergedFieldOptions(f){if(f&&f.key==='purpose_l1')return taxL1().map((t,i)=>({value:t,label:t,order:i}));return (f&&f.options)||[];}
+// 页内 Tab（复用现有 data-view / data-route 切换与 hash）
+function renderTabs(tabs,activeId,kind){
+  kind=kind||'route';
+  return tabs.map(t=>`<span class="chip${t.id===activeId?' on':''}" ${kind==='view'?`data-view="${esc(t.id)}"`:`data-route="${esc(t.id)}"`}>${esc(t.name)}</span>`).join('');
+}
+const REPORTS_TABS=[{id:'reports',name:'收支总览'},{id:'reports-structure',name:'收支结构'},{id:'reports-share',name:'分类占比'},{id:'reports-cashflow',name:'现金流'},{id:'reports-year',name:'年度对比'},{id:'reports-accounts',name:'账户对账'},{id:'reports-anomaly',name:'异常检测'},{id:'reports-quality',name:'质量来源'},{id:'reports-budget',name:'预算目标'}];
+function navActive(route){return String(route||'').indexOf('reports')===0?'reports':route;}
+function ensureEnhanceStyle(){
+  if(document.getElementById('wb-enhance'))return;
+  const s=document.createElement('style');s.id='wb-enhance';
+  s.textContent='tr[data-r]:hover:not(.sel){background:#1a1f2b}td.primary-cell{font-weight:600;color:var(--fg)}';
+  document.head.appendChild(s);
+}
+
 /* ---------- 状态 ---------- */
 const S = { route:'dashboard', viewId:'all', groups:[{conjunction:'and',filters:[]}], conjunction:'and', search:'', sorts:[], groupBy:'', hidden:new Set(), selected:new Set(), page:0, pageSize:60, panel:false, adding:false };
 
@@ -153,18 +185,19 @@ function saveAsView(name){
 }
 
 /* ---------- 导航 ---------- */
+/* 侧栏三级信息架构：一级=分类，二级=菜单（沿用现有 route），页面内多视图用页内 Tab */
 const NAV=[
-  {group:'工作台',items:[['dashboard','经营总览','▦'],['inbox','待办提醒','☑']]},
-  {group:'导入',items:[['ingest','数据导入','⇪'],['batches','批次管理','▤'],['sources','来源映射','⇄']]},
-  {group:'交易',items:[['transactions','交易明细','≡'],['ledger','明细账本','▤']]},
-  {group:'分类库',items:[['taxonomy','分类体系','❏'],['rules','商户规则','⌗'],['ai','智能分类','✦']]},
-  {group:'报表',items:[['reports','收支总览','▥'],['reports-structure','收支结构','◫'],['reports-share','分类占比','▦'],['reports-cashflow','现金流表','↗'],['reports-year','年度对比','◱'],['reports-accounts','账户对账','⇄'],['reports-anomaly','异常检测','!'],['reports-quality','质量来源','◎'],['reports-budget','预算目标','◐']]},
+  {group:'总览',items:[['dashboard','经营总览','▦'],['inbox','待办提醒','☑']]},
+  {group:'账务',items:[['transactions','交易明细','≡'],['ledger','明细账本','▤'],['ingest','数据导入','⇪'],['batches','批次管理','▤'],['sources','来源映射','⇄']]},
+  {group:'分析',items:[['reports','报表','▥'],['ai','智能分类','✦'],['rules','商户规则','⌗'],['taxonomy','分类体系','❏']]},
   {group:'导出',items:[['export','台账导出','⇩'],['exports','导出记录','▦']]},
+  {group:'设置',items:[['settings','偏好设置','⚙'],['data','数据隐私','🔒']]},
 ];
-const SYS=[['settings','偏好设置','⚙'],['data','数据隐私','🔒']];
+const SYS=[];
 function renderNav(){
-  $('#nav').innerHTML=NAV.map(g=>`<div class="grp"><div class="gl">${g.group}</div>${g.items.map(([r,l,ic])=>`<div class="item${S.route===r?' on':''}" data-route="${r}"><span>${ic}</span>${l}</div>`).join('')}</div>`).join('');
-  $('#tail').innerHTML=SYS.map(([r,l,ic])=>`<div class="item${S.route===r?' on':''}" data-route="${r}" style="display:flex;gap:8px;padding:7px 10px;border-radius:7px;color:var(--dim);cursor:pointer"><span>${ic}</span>${l}</div>`).join('');
+  const act=navActive(S.route);
+  $('#nav').innerHTML=NAV.map(g=>`<div class="grp"><div class="gl">${esc(g.group)}</div>${g.items.map(([r,l,ic])=>`<div class="item${act===r?' on':''}" data-route="${r}"><span>${ic}</span>${esc(l)}</div>`).join('')}</div>`).join('');
+  const tail=$('#tail'); if(tail)tail.innerHTML=SYS.map(([r,l,ic])=>`<div class="item${act===r?' on':''}" data-route="${r}" style="display:flex;gap:8px;padding:7px 10px;border-radius:7px;color:var(--dim);cursor:pointer"><span>${ic}</span>${l}</div>`).join('');
 }
 function go(route){location.hash='#/'+route;}
 
@@ -177,6 +210,10 @@ function render(){
     reports:viewReports,'reports-structure':viewReportsStructure,'reports-share':viewReportsShare,'reports-cashflow':viewCashflow,'reports-year':viewYear,'reports-accounts':viewAccounts,'reports-anomaly':viewAnomaly,'reports-quality':viewReportsQuality,'reports-budget':viewBudget,
     export:viewExport,exports:viewExports,settings:viewSettings,data:viewData};
   (map[S.route]||viewDashboard)();
+  if(String(S.route).indexOf('reports')===0){
+    const v=$('#view');
+    if(v)v.insertAdjacentHTML('afterbegin',`<div class="vbar">${renderTabs(REPORTS_TABS,S.route,'route')}</div>`);
+  }
   if(WB_USER){const tb=document.querySelector('#topbar');if(tb&&tb.appendChild){const sp=document.createElement('span');sp.className='mini';sp.style.marginLeft='10px';sp.textContent='已登录 '+(WB_USER.name||WB_USER.email||'');tb.appendChild(sp);}}
 }
 
@@ -243,9 +280,9 @@ function viewTransactions(){
     <button id="btnExportCsv">导出已复核 CSV</button>
     <button id="btnExportKb">导出知识库</button><button class="primary" id="btnAdd">＋ 单笔补录</button>`;
   let html='';
-  // 视图条
+  // 视图条（页内 Tab 复用 data-view 切换）
   html+=`<div class="vbar"><span class="mini">视图</span>
-    ${allViews().map(v=>`<span class="chip${v.id===S.viewId?' on':''}" data-view="${esc(v.id)}">${esc(v.name)}</span>`).join('')}
+    ${renderTabs(allViews().map(v=>({id:v.id,name:v.name})),S.viewId,'view')}
     <span class="sep"></span>
     <button class="ghost" id="btnSaveView">另存为视图</button>
     <span class="sep"></span>
@@ -253,10 +290,16 @@ function viewTransactions(){
     <select id="groupSel"><option value="">不分组</option>${FIELDS.filter(f=>f.type==='select'||f.type==='checkbox').map(f=>`<option value="${f.key}" ${S.groupBy===f.key?'selected':''}>${esc(f.label)}</option>`).join('')}</select>
     <span class="sep"></span>
     <span class="mini">列</span><details style="display:inline-block"><summary class="mini" style="cursor:pointer">显隐</summary><div style="position:absolute;background:var(--panel);border:1px solid var(--line2);border-radius:8px;padding:8px;z-index:30">${FIELDS.map(f=>`<label class="mini" style="display:block;white-space:nowrap"><input type="checkbox" data-col="${f.key}" ${S.hidden.has(f.key)?'':'checked'}> ${esc(f.label)}</label>`).join('')}</div></details>
-    <div class="grow"></div>
-    <span class="mini">${S.selected.size?('已选 '+S.selected.size+' 行'):''}</span>
-    ${S.selected.size?`<select id="bulkSel">${TAX.map(t=>`<option>${esc(t)}</option>`).join('')}</select><button class="primary" id="bulkApply">批量设一级</button>`:''}
   </div>`;
+  // 批量归类操作条（仅多选时出现）
+  if(S.selected.size){
+    html+=`<div class="vbar" id="bulkBar"><span class="mini">已选 ${S.selected.size} 行 · 批量归类</span>
+      <select id="bulkSel"><option value="">— 一级（不改） —</option>${taxL1().map(t=>`<option>${esc(t)}</option>`).join('')}</select>
+      <input id="bulkL2" placeholder="二级（可选）" style="width:160px">
+      <button class="primary" id="bulkApply">应用</button>
+      <button class="ghost" id="bulkClear">取消选择</button>
+    </div>`;
+  }
   // 筛选面板
   if(showPanel)html+=renderFilterPanel();
   // 表格
@@ -297,13 +340,14 @@ function renderFilterRow(f,gi,fi){
 function renderValueEditor(fld,f){
   if(NO_VALUE[f.operator])return '';
   if(fld.type==='select'){
+    const opts=mergedFieldOptions(fld);
     if(MULTI_OPS[f.operator]){
       const vals=f.values||[];
       const chips=vals.map(v=>`<span class="tag">${esc(optLabel(fld,v))}<span class="x" data-unpick="${v}">×</span></span>`).join('');
-      const avail=fld.options.filter(o=>!vals.includes(o.value));
+      const avail=opts.filter(o=>!vals.includes(o.value));
       return `<span class="tags">${chips}<select data-pick><option value="">+ 选择</option>${avail.map(o=>`<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</select></span>`;
     }
-    return `<select data-val>${(fld.options||[]).map(o=>`<option value="${esc(o.value)}" ${f.value===o.value?'selected':''}>${esc(o.label)}</option>`).join('')}</select>`;
+    return `<select data-val>${opts.map(o=>`<option value="${esc(o.value)}" ${f.value===o.value?'selected':''}>${esc(o.label)}</option>`).join('')}</select>`;
   }
   if(fld.type==='date'){
     if(f.operator==='between')return `<input type="date" data-val value="${esc(f.value||'')}"> <input type="date" data-val2 value="${esc(f.value2||'')}">`;
@@ -348,9 +392,14 @@ function renderRow(r,cols){
   const sel=S.selected.has(r._id)?' sel':'';
   let tds=`<td><input type="checkbox" data-row="${esc(r._id)}" ${S.selected.has(r._id)?'checked':''}></td>`;
   cols.forEach(f=>{
-    if(f.key==='purpose_l1'){tds+=`<td><select data-edit="purpose_l1" data-id="${esc(r._id)}">${TAX.map(t=>`<option ${t===r.purpose_l1?'selected':''}>${esc(t)}</option>`).join('')}</select></td>`;}
+    if(f.key==='purpose_l1'){
+      const cur=r.purpose_l1||'';
+      const opts=taxL1().slice();
+      if(cur&&opts.indexOf(cur)<0)opts.unshift(cur);
+      tds+=`<td><select data-edit="purpose_l1" data-id="${esc(r._id)}">${opts.map(t=>`<option ${t===cur?'selected':''}>${esc(t)}</option>`).join('')}<option value="__new_l1__">＋新建一级…</option></select></td>`;
+    }
     else if(f.key==='purpose_l2'){tds+=`<td><input data-edit="purpose_l2" data-id="${esc(r._id)}" value="${esc(r.purpose_l2||'')}" style="width:96px"></td>`;}
-    else {const isNum=f.type==='number';tds+=`<td class="${isNum?'num':''}">${cellVal(f,r)}</td>`;}
+    else {const isNum=f.type==='number';const cls=(isNum?'num ':'')+(f.primary?'primary-cell':'');tds+=`<td class="${cls.trim()}">${cellVal(f,r)}</td>`;}
   });
   return `<tr class="${sel.trim()}" data-r="${esc(r._id)}">${tds}</tr>`;
 }
@@ -376,7 +425,7 @@ function renderAddModal(){
         <div class="row"><div class="fitem"><label>收支</label><select id="af_type"><option value="expense">支出</option><option value="income">收入</option><option value="neutral">中性</option></select></div>
           <div class="fitem"><label>来源</label><select id="af_source">${srcs.map(s=>`<option>${esc(s)}</option>`).join('')}</select></div></div>
         <div class="fitem"><label>对手方</label><input id="af_counterparty" placeholder="商户/对方"></div>
-        <div class="row"><div class="fitem"><label>用途一级</label><select id="af_l1">${TAX.map(t=>`<option>${esc(t)}</option>`).join('')}</select></div>
+        <div class="row"><div class="fitem"><label>用途一级</label><select id="af_l1">${taxL1().map(t=>`<option>${esc(t)}</option>`).join('')}</select></div>
           <div class="fitem"><label>用途二级</label><input id="af_l2"></div></div>
         <div class="row"><div class="fitem"><label>账户</label><input id="af_account"></div>
           <div class="fitem"><label>备注</label><input id="af_note"></div></div>
@@ -439,13 +488,17 @@ function viewAI(){
 }
 
 /* ---------- 分类库：分类体系 + 商户规则 ---------- */
-function taxL2(){const m=loadJSON('billkit_wb_tax_l2',{});return m;}
+function taxL2(){const m=loadJSON('billkit_wb_tax_l2',{});return (m&&typeof m==='object')?m:{};}
 function viewTaxonomy(){
-  const l2=taxL2();
-  $('#topbar').innerHTML=`<h1>分类体系</h1><div class="grow"></div><button class="primary" id="saveTax">保存</button>`;
-  $('#view').innerHTML=`<div class="box"><h2>用途分类（一级 16 类 · 二级为该类常用细分）</h2>
-    <div class="form">${TAX.map((t,i)=>`<div class="fitem"><label>${i+1}. ${esc(t)}</label><textarea data-l2tax="${esc(t)}" rows="1" placeholder="二级分类，逗号分隔（可选）">${esc((l2[t]||[]).join(', '))}</textarea></div>`).join('')}</div>
-    <p class="mini">分类口径与引擎共用一份真源。此处编辑仅存本机偏好，导出的知识库与复核结果仍以引擎 taxonomy 为准。</p></div>`;
+  const L1s=taxL1();
+  $('#topbar').innerHTML=`<h1>分类体系</h1><div class="grow"></div><button class="primary" id="saveTax">保存二级</button>`;
+  $('#view').innerHTML=`<div class="box"><h2>用途分类（一级 ${L1s.length} 类 · 二级为该类常用细分）</h2>
+    <div class="vbar" style="border:0;padding:0;margin-bottom:12px">
+      <input id="newL1" placeholder="新增一级名称" style="width:200px">
+      <button class="primary" id="addL1">＋ 新增一级</button>
+    </div>
+    <div class="form">${L1s.map((t,i)=>`<div class="fitem"><label style="display:flex;align-items:center;gap:8px"><span>${i+1}. ${esc(t)}</span>${isCustomL1(t)?`<span class="mini">自定义</span><button class="ghost" data-dell1="${esc(t)}" style="padding:1px 8px;margin-left:auto">删除一级</button>`:''}</label><textarea data-l2tax="${esc(t)}" rows="1" placeholder="二级分类，逗号分隔（可选）">${esc(taxL2All(t).join(', '))}</textarea></div>`).join('')}</div>
+    <p class="mini">自定义分类存本机；导出知识库与复核结果仍以引擎 taxonomy 为准。</p></div>`;
 }
 function viewRules(){
   // 从行聚合商户规则
@@ -672,7 +725,7 @@ function exportKb(){
   const m={};ROWS.forEach(r=>{const c=(r.counterparty||'').trim();if(!c)return;const k=c+'\u0001'+(r.purpose_l1||'')+'\u0001'+(r.purpose_l2||'');m[k]=(m[k]||0)+1;});
   const merchants={};Object.keys(m).forEach(k=>{const p=k.split('\u0001');const cp=p[0];if(!merchants[cp]||m[k]>merchants[cp]._n){merchants[cp]={l1:p[1],l2:p[2],count:m[k],_n:m[k]};}});
   Object.values(merchants).forEach(x=>delete x._n);
-  download('knowledge.json',JSON.stringify({version:1,merchants},null,1),'application/json');
+  const payload={version:1,merchants}; download('knowledge.json',JSON.stringify(payload,null,1),'application/json'); apiPost('/api/knowledge',payload);
 }
 
 /* ---------- 事件 ---------- */
@@ -695,9 +748,24 @@ document.addEventListener('click',e=>{
   if(t.id==='btnExportCsv'){exportCsv();return;}
   if(t.id==='btnExportKb'||t.id==='btnExportKb2'){exportKb();return;}
   if(t.matches('[data-unpick]')){const tr=t.closest('.frow');const sel=tr.querySelector('[data-ve]');const k=sel.dataset.ve.split(':').map(Number);const f=S.groups[k[0]].filters[k[1]];f.values=(f.values||[]).filter(x=>x!==t.dataset.unpick);syncHash('push');render();return;}
-  if(t.id==='bulkApply'){const v=$('#bulkSel').value;S.selected.forEach(id=>{const r=ROWS.find(x=>x._id===id);if(r){r.purpose_l1=v;r.needs_review=false;}});S.selected.clear();render();return;}
+  if(t.id==='bulkApply'){
+    const l1El=$('#bulkSel'), l2El=$('#bulkL2');
+    const l1=l1El?l1El.value:''; const l2=l2El?l2El.value:'';
+    const ids=[...S.selected]; if(!ids.length)return;
+    if(!l1 && (l2===''||l2==null))return;
+    const patch={needs_review:false};
+    if(l1)patch.purpose_l1=l1;
+    if(l2!==''&&l2!=null)patch.purpose_l2=l2;
+    // 先本地落库（离线单文件也能用），再尽力同步后端
+    ids.forEach(id=>{const r=ROWS.find(x=>x._id===id);if(r)Object.assign(r,patch);});
+    try{fetch('/api/rows/bulk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids,patch})}).catch(()=>{});}catch(e){}
+    S.selected.clear(); render(); return;
+  }
+  if(t.id==='bulkClear'){S.selected.clear();render();return;}
   if(t.id==='doExport'){exportCsv();return;}
-  if(t.id==='saveTax'){const m={};document.querySelectorAll('[data-l2tax]').forEach(x=>{m[x.dataset.l2tax]=x.value.split(',').map(s=>s.trim()).filter(Boolean);});saveJSON('billkit_wb_tax_l2',m);alert('已保存到本机');return;}
+  if(t.id==='saveTax'){const m=taxL2();document.querySelectorAll('[data-l2tax]').forEach(x=>{m[x.dataset.l2tax]=x.value.split(',').map(s=>s.trim()).filter(Boolean);});saveJSON(TAX_L2_KEY,m);alert('已保存到本机');return;}
+  if(t.id==='addL1'){const el=document.getElementById('newL1');const name=addCustomL1(el?el.value:'');if(!name){if(el)el.focus();return;}viewTaxonomy();return;}
+  if(t.matches('[data-dell1]')){const name=t.dataset.dell1;if(!confirm('删除一级「'+name+'」？已使用该分类的行会保留原值。'))return;delCustomL1(name);viewTaxonomy();return;}
   if(t.id==='resetPrefs'){localStorage.removeItem(PKEY);localStorage.removeItem(VKEY);alert('已清空');location.reload();return;}
   if(t.matches('.grouprow [data-gtoggle]')||t.matches('[data-gtoggle]')){/* 折叠：P0 简化，不折叠 */return;}
 });
@@ -711,7 +779,21 @@ document.addEventListener('change',e=>{
   if(t.matches('[data-pick]')){if(!t.value)return;const ve=t.closest('[data-ve]');const[gi,fi]=ve.dataset.ve.split(':').map(Number);const f=S.groups[gi].filters[fi];f.values=f.values||[];if(!f.values.includes(t.value))f.values.push(t.value);syncHash('push');render();return;}
   if(t.matches('[data-col]')){if(t.checked)S.hidden.delete(t.dataset.col);else S.hidden.add(t.dataset.col);render();return;}
   if(t.matches('[data-row]')){const id=t.dataset.row;if(t.checked)S.selected.add(id);else S.selected.delete(id);render();return;}
-  if(t.matches('[data-edit]')){const id=t.dataset.id;const r=ROWS.find(x=>x._id===id);if(r){r[t.dataset.edit]=t.value;const patch={};patch[t.dataset.edit]=t.value;if(t.dataset.edit==='purpose_l1'){r.needs_review=false;patch.needs_review=false;}apiPost('/api/rows/'+encodeURIComponent(id),patch);}render();return;}
+  if(t.matches('[data-edit="purpose_l1"]')){
+    const id=t.dataset.id; const r=ROWS.find(x=>x._id===id);
+    if(!r)return;
+    if(t.value==='__new_l1__'){
+      const name=addCustomL1(prompt('新增用途一级名称'));
+      if(!name){render();return;}
+      r.purpose_l1=name; r.needs_review=false;
+      apiPost('/api/rows/'+encodeURIComponent(id),{purpose_l1:name,needs_review:false});
+      render(); return;
+    }
+    r.purpose_l1=t.value; r.needs_review=false;
+    apiPost('/api/rows/'+encodeURIComponent(id),{purpose_l1:t.value,needs_review:false});
+    render(); return;
+  }
+  if(t.matches('[data-edit]')){const id=t.dataset.id;const r=ROWS.find(x=>x._id===id);if(r){r[t.dataset.edit]=t.value;const patch={};patch[t.dataset.edit]=t.value;apiPost('/api/rows/'+encodeURIComponent(id),patch);}render();return;}
 });
 document.addEventListener('input',e=>{
   const t=e.target;
@@ -757,6 +839,7 @@ window.addEventListener('popstate',()=>{S.page=0;if(uq()==='transactions')applyT
 
 /* ---------- 初始化：线上用 SSOS 登录门禁，本地单文件离线直开 ---------- */
 function startApp(){
+  ensureEnhanceStyle();
   S.viewId=uqParams().get('view')||'all';
   if(uq()==='transactions')applyTxnQuery();
   else loadView(S.viewId||'all');

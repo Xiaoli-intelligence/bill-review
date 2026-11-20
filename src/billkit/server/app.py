@@ -2,7 +2,7 @@
 """server.app — 后端 HTTP 服务（Python 标准库，无第三方依赖）。按 SSOS 账号隔离数据。
 
 - 服务端渲染首页（注入当前账号的数据）+ 静态资源 /src；
-- REST API：/api/bootstrap、/api/health、/api/budget、/api/rows/{id}、/api/rows、/api/export；
+- REST API：/api/bootstrap、/api/health、/api/budget、/api/rows/{id}、/api/rows、/api/rows/bulk、/api/export；
 - 账号解析：
   * 设 BILLKIT_DEV_ACCOUNT → 强制该账号（本地联调）；
   * 未设 BILLKIT_AUTH_BASE → 本地单机模式，账号取 BILLKIT_LOCAL_ACCOUNT（默认 local）；
@@ -27,10 +27,12 @@ def _load_rows(inputs=None, classified=None, knowledge=None):
             _src, r = adapters.load_file(p)
             rows.extend(core.classify_rows(r, knowledge=kb))
         rows, _ = core.dedupe_rows(rows)
+        rows, _ = core.cross_source_dedupe(rows)
         return rows
     if classified:
         rows = core.read_csv(classified)
         rows, _ = core.dedupe_rows(rows)
+        rows, _ = core.cross_source_dedupe(rows)
         return rows
     return None
 
@@ -126,6 +128,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(store.bootstrap(self.DB, acct))
         if path == '/api/budget':
             return self._json({'value': store.get_budget(self.DB, acct)})
+        if path == '/api/knowledge':
+            kp = os.path.join(ROOT, 'data', 'knowledge.json')
+            return self._json(json.load(open(kp, encoding='utf-8')) if os.path.exists(kp) else {})
         if path == '/api/export':
             return self._export(q.get('target', ['firefly'])[0], acct)
         self._json({'ok': False, 'error': 'not found'}, 404)
@@ -140,8 +145,20 @@ class Handler(BaseHTTPRequestHandler):
         acct = self._account()
         if not acct:
             return self._json({'ok': False, 'error': 'unauthorized'}, 401)
+        if u.path == '/api/knowledge':
+            os.makedirs(os.path.join(ROOT, 'data'), exist_ok=True)
+            with open(os.path.join(ROOT, 'data', 'knowledge.json'), 'w', encoding='utf-8') as f:
+                json.dump(body, f, ensure_ascii=False, indent=1)
+            return self._json({'ok': True})
         if u.path == '/api/budget':
             return self._json({'ok': True, 'value': store.set_budget(self.DB, body.get('value'), acct)})
+        if u.path == '/api/rows/bulk':
+            ids = body.get('ids')
+            patch = body.get('patch')
+            if not ids or not patch:
+                return self._json({'ok': False, 'error': 'empty'}, 400)
+            n = store.bulk_update(self.DB, ids, patch, acct)
+            return self._json({'ok': True, 'updated': n})
         if u.path == '/api/rows':
             return self._json({'ok': True, 'row': store.add_row(self.DB, body, acct)})
         if u.path.startswith('/api/rows/'):
@@ -167,6 +184,9 @@ class Handler(BaseHTTPRequestHandler):
 def run(inputs=None, classified=None, db=None, host='127.0.0.1', port=8787,
         knowledge=None, batch=None, open_browser=False):
     db = db or os.path.join(ROOT, 'build', 'billkit.db')
+    if knowledge is None:
+        cand = os.path.join(ROOT, 'data', 'knowledge.json')
+        knowledge = cand if os.path.exists(cand) else None
     rows = _load_rows(inputs, classified, knowledge)
     if rows is not None:
         account = (os.environ.get('BILLKIT_DEV_ACCOUNT', '').strip()

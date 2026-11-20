@@ -75,6 +75,39 @@ def update_row(path, rid, patch, account=DEFAULT_ACCOUNT):
     return r
 
 
+# bulk_update 允许合并的字段白名单（其余键一律忽略，防止误改 id/datetime 等）
+_BULK_PATCH_KEYS = ('purpose_l1', 'purpose_l2', 'needs_review')
+
+
+def bulk_update(path, ids, patch, account=DEFAULT_ACCOUNT):
+    """批量归类：对 ids 中每个 id 按其 rows.json 合并 patch，返回实际更新条数。
+
+    - 只允许 purpose_l1/purpose_l2/needs_review 三个键，其它键忽略；
+    - 按 (id=_pk(account,id) AND account=account) 定位，跨账号不可写；
+    - 不存在的 id 跳过，不报错。
+    """
+    account = account or DEFAULT_ACCOUNT
+    p = {k: patch[k] for k in _BULK_PATCH_KEYS if isinstance(patch, dict) and k in patch}
+    if not ids or not p:
+        return 0
+    c = _conn(path)
+    n = 0
+    with c:
+        for rid in ids:
+            cur = c.execute('SELECT json FROM rows WHERE id=? AND account=?',
+                            (_pk(account, rid), account)).fetchone()
+            if not cur:
+                continue
+            r = json.loads(cur[0])
+            r.update(p)
+            c.execute('UPDATE rows SET json=?, dt=? WHERE id=? AND account=?',
+                      (json.dumps(r, ensure_ascii=False), r.get('datetime') or '',
+                       _pk(account, rid), account))
+            n += 1
+    c.close()
+    return n
+
+
 def add_row(path, row, account=DEFAULT_ACCOUNT):
     import time
     account = account or DEFAULT_ACCOUNT

@@ -439,12 +439,38 @@ def test_flyway_migrations():
     con.close()
 
 
+def test_merchant_dict_rules():
+    def cl(cp, cat='商户消费'):
+        return core.classify_rows([{'source': 'wechat', 'category': cat, 'counterparty': cp, 'note': '',
+                                    'type': 'expense', 'amount': '10', 'datetime': '2026-06-01',
+                                    'payment_method': ''}], knowledge={})[0]
+    a = cl('云快充'); assert (a['purpose_l1'], a['purpose_l2'], a['needs_review']) == ('交通出行', '充电', '0'), a
+    b = cl('中国石油'); assert b['purpose_l1'] == '交通出行' and b['purpose_l2'] == '加油', b
+    assert cl('新时沏')['purpose_l1'] == '餐饮'
+    assert cl('奥拉电竞')['purpose_l1'] == '娱乐休闲'
+    assert cl('盛大智印')['purpose_l2'] == '打印'
+    assert cl('中国邮政速递物流')['purpose_l2'] == '快递'
+
+
+def test_cross_source_dedupe():
+    rows = [
+        {'source': 'wechat', 'amount': '100.00', 'datetime': '2026-06-01 12:00:00', 'type': 'expense'},
+        {'source': 'cmb', 'amount': '100.00', 'datetime': '2026-06-02', 'type': 'expense'},
+        {'source': 'cmb', 'amount': '200.00', 'datetime': '2026-06-02', 'type': 'expense'},
+    ]
+    kept, dropped = core.cross_source_dedupe(rows)
+    assert dropped == 1 and len(kept) == 2, (dropped, len(kept))
+    assert not any(r['source'] == 'cmb' and r['amount'] == '100.00' for r in kept)
+    # 非银行卡不受影响
+    assert any(r['source'] == 'wechat' for r in kept)
+
+
 def main():
     tests = [test_sample_all, test_generic_adapter, test_wechat_adapter, test_alipay_adapter,
              test_knowledge_compounding, test_batch_idempotent_and_diff, test_incremental_filter,
              test_dedupe, test_export_targets, test_profile_targets, test_cli_exit_codes,
              test_icbc_adapter_csv, test_cmb_adapter_csv, test_excel_roundtrip, test_gbk_alipay,
-             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_workbench_dataset, test_make_workbench, test_education_false_positive, test_income_scholarship, test_campus_rules, test_own_account_transfer_neutral, test_webuild, test_server_health, test_flyway_migrations]
+             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_workbench_dataset, test_make_workbench, test_education_false_positive, test_income_scholarship, test_campus_rules, test_own_account_transfer_neutral, test_webuild, test_server_health, test_flyway_migrations, test_merchant_dict_rules, test_cross_source_dedupe]
     passed = 0
     for t in tests:
         t()

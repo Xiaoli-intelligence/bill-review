@@ -6,13 +6,15 @@
 import csv
 from collections import Counter, defaultdict
 
+from .merchant_dict import merchant_lookup
+
 __all__ = [
     "TAXONOMY", "classify_rows", "read_csv", "write_classified", "compute_stats",
-    "src_account", "kw_lookup", "dedupe_rows",
+    "src_account", "kw_lookup", "dedupe_rows", "cross_source_dedupe",
 ]
 
 TAXONOMY = ['餐饮','交通出行','购物日用','居住','生活服务','娱乐休闲','医疗健康',
-            '教育学习','旅游住宿','人情往来','金融保险','投资理财','转账还款','收入','退款/冲正','其他']
+            '教育学习','旅游住宿','人情往来','金融保险','投资理财','转账还款','收入','退款/冲正','业务支出','其他']
 
 PRECISE = {
  '餐饮美食':('餐饮',None),'交通出行':('交通出行',None),'日用百货':('购物日用',None),
@@ -105,6 +107,18 @@ KW = [
  ('保险','金融保险','保险'),('手续费','金融保险','手续费'),
  ('余额宝','投资理财','余额宝'),('零钱通','投资理财','零钱通'),('基金','投资理财','基金'),('理财','投资理财','理财'),('股票','投资理财','股票'),('日利加','投资理财','理财'),('雪球','投资理财','理财'),
  ('花呗','转账还款','花呗还款'),('借呗','转账还款','借呗还款'),('还款','转账还款','还款'),('信用卡','转账还款','信用卡还款'),
+ ('云快充','交通出行','充电'),('新电途','交通出行','充电'),('特来电','交通出行','充电'),('星星充电','交通出行','充电'),
+ ('顺易通','交通出行','停车'),('惠迪','交通出行','打车'),('理想汽车','交通出行','汽车服务'),
+ ('中国石油','交通出行','加油'),('中国石化','交通出行','加油'),('大有救援','交通出行','道路救援'),('救援','交通出行','道路救援'),
+ ('新时沏','餐饮','咖啡奶茶'),('库迪','餐饮','咖啡奶茶'),('奈雪','餐饮','咖啡奶茶'),('茶颜悦色','餐饮','咖啡奶茶'),
+ ('酱香饼','餐饮','小吃'),('鲜肉粉','餐饮','小吃'),('臭豆腐','餐饮','小吃'),('彭满哥','餐饮','小吃'),('友恰味','餐饮','小吃'),('赵一鸣','餐饮','零食'),
+ ('百世邻里','购物日用','超市'),('零距离便利','购物日用','超市'),('网批码头','购物日用','超市'),('左邻右舍','购物日用','超市'),
+ ('奥拉电竞','娱乐休闲','游戏'),('电竞','娱乐休闲','游戏'),('网咖','娱乐休闲','游戏'),
+ ('盛大智印','生活服务','打印'),('盛大印刷','生活服务','打印'),('印刷','生活服务','打印'),('打印','生活服务','打印'),
+ ('深度求索','生活服务','软件服务'),('DeepSeek','生活服务','软件服务'),
+ ('财政局','生活服务','缴费'),('财政事务中心','生活服务','缴费'),
+ ('沪杭甬','交通出行','高速通行'),('高速','交通出行','高速通行'),('能源科技','交通出行','充电'),('浩瀚能源','交通出行','充电'),('广汽能源','交通出行','充电'),
+ ('邮政速递','生活服务','快递'),('中国邮政','生活服务','快递'),('交通监控','交通出行','违章'),('交通违章','交通出行','违章'),
 ]
 
 
@@ -256,8 +270,11 @@ def classify_rows(rows, knowledge=None):
             if cr:
                 L1, L2, conf, by = cr
             else:
-                hit = kw_lookup(cp + ' ' + note + ' ' + cat)
-                if hit:
+                md = merchant_lookup(cp + ' ' + note + ' ' + cat)
+                hit = None if md else kw_lookup(cp + ' ' + note + ' ' + cat)
+                if md:
+                    L1, L2 = md; conf = 0.85; by = 'dict'
+                elif hit:
                     L1, L2 = hit; conf = 0.7; by = 'rule'
                 elif ('北京林业大学' in cp) or ('林业大学' in cp):
                     # 校园机构无其它线索的兜底：按校园卡≈食堂
@@ -314,6 +331,40 @@ def write_classified(rows, outdir):
         w = csv.DictWriter(f, fieldnames=cols, extrasaction='ignore'); w.writeheader()
         for r in rows: w.writerow(r)
     return path
+
+
+def cross_source_dedupe(rows, bank=('cmb',), wallet=('wechat', 'alipay'), days=1):
+    """跨源去重：微信/支付宝的支付常在同一张银行卡流水里再记一次（卡扣款）。
+
+    对每条 bank 行，若存在同金额（绝对值相同）且日期相差 <= days 的 wallet 行，
+    则丢弃 bank 行、保留 wallet 行（wallet 有商户/分类明细，信息更全）。
+    返回 (保留行, 丢弃数)。
+    """
+    from datetime import date
+
+    def _d(s):
+        try:
+            return date(int(s[:4]), int(s[5:7]), int(s[8:10]))
+        except Exception:
+            return None
+
+    widx = defaultdict(list)
+    for r in rows:
+        if r.get('source') in wallet:
+            a = round(abs(float(r.get('amount') or 0)), 2)
+            d = _d(r.get('datetime') or '')
+            if a > 0 and d:
+                widx[a].append(d)
+    kept, dropped = [], 0
+    for r in rows:
+        if r.get('source') in bank:
+            a = round(abs(float(r.get('amount') or 0)), 2)
+            d = _d(r.get('datetime') or '')
+            if a > 0 and d and any(abs((d - w).days) <= days for w in widx.get(a, [])):
+                dropped += 1
+                continue
+        kept.append(r)
+    return kept, dropped
 
 
 def dedupe_rows(rows):
