@@ -269,7 +269,7 @@ const NAV=[
   {group:'导入',items:[['ingest','数据导入','⇪'],['batches','批次管理','▤'],['sources','来源映射','⇄']]},
   {group:'交易',items:[['transactions','交易明细','≡']]},
   {group:'分类库',items:[['taxonomy','分类体系','❏'],['rules','商户规则','⌗'],['ai','智能分类','✦']]},
-  {group:'报表',items:[['reports','收支看板','▥']]},
+  {group:'报表',items:[['reports','收支总览','▥'],['reports-structure','收支结构','◫'],['reports-quality','质量与来源','◎']]},
   {group:'导出',items:[['export','台账导出','⇩'],['exports','导出记录','▦']]},
 ];
 const SYS=[['settings','偏好设置','⚙'],['data','数据隐私','🔒']];
@@ -284,7 +284,7 @@ function render(){
   const r=uq(); S.route=r||'dashboard';
   renderNav();
   const map={dashboard:viewDashboard,inbox:viewInbox,ingest:viewIngest,batches:viewBatches,sources:viewSources,
-    transactions:viewTransactions,taxonomy:viewTaxonomy,rules:viewRules,ai:viewAI,reports:viewReports,
+    transactions:viewTransactions,taxonomy:viewTaxonomy,rules:viewRules,ai:viewAI,reports:viewReports,'reports-structure':viewReportsStructure,'reports-quality':viewReportsQuality,
     export:viewExport,exports:viewExports,settings:viewSettings,data:viewData};
   (map[S.route]||viewDashboard)();
   if(WB_USER){const tb=document.querySelector('#topbar');if(tb&&tb.appendChild){const sp=document.createElement('span');sp.className='mini';sp.style.marginLeft='10px';sp.textContent='已登录 '+(WB_USER.name||WB_USER.email||'');tb.appendChild(sp);}}
@@ -570,29 +570,72 @@ function viewRules(){
     <p class="mini">「批量默认、单条例外」：把这些判断沉淀为可移植 JSON，下一批自动率单调上升。</p></div>`;
 }
 
-/* ---------- 报表 ---------- */
+/* ---------- 报表：收支总览 ---------- */
+function _span(){const ds=ROWS.map(r=>(r.datetime||'').slice(0,10)).filter(x=>x.length===10).sort();if(!ds.length)return{days:0,min:'—',max:'—'};const a=new Date(ds[0]).getTime(),b=new Date(ds[ds.length-1]).getTime();return{days:Math.round((b-a)/86400000)+1,min:ds[0],max:ds[ds.length-1]};}
+function _sum(rows){return rows.reduce((s,r)=>s+(+r.amount||0),0);}
+function _agg(rows,f){const o={};rows.forEach(r=>{const k=f(r)||'其他';o[k]=(o[k]||0)+(+r.amount||0);});return Object.entries(o).sort((a,b)=>b[1]-a[1]);}
+function _aggCount(rows,f){const o={};rows.forEach(r=>{const k=f(r)||'其他';o[k]=(o[k]||0)+1;});return Object.entries(o).sort((a,b)=>b[1]-a[1]);}
+function _kpi(){const total=ROWS.length,expR=ROWS.filter(r=>r.type==='expense'),incR=ROWS.filter(r=>r.type==='income'),neuR=ROWS.filter(r=>r.type==='neutral');const inc=_sum(incR),exp=_sum(expR),neu=_sum(neuR);const rev=ROWS.filter(isReview).length;const auto=total?((total-rev)*100/total).toFixed(1):'0';return{total,inc,exp,neu,rev,auto,net:inc-exp,sp:_span()};}
+function _card(k,v,color,sub){return `<div class="card"><div class="k">${k}</div><div class="v"${color?` style="color:${color}"`:''}>${v}</div>${sub?`<div class="s">${sub}</div>`:''}</div>`;}
+function _kpis(){const k=_kpi();return `<div class="cards">
+  ${_card('总笔数',k.total.toLocaleString())}
+  ${_card('收入合计',fmt0(k.inc),'var(--inc)')}
+  ${_card('支出合计',fmt0(k.exp),'var(--exp)')}
+  ${_card('净结余',fmt0(k.net),k.net>=0?'var(--inc)':'var(--exp)')}
+  ${_card('中性/转账',fmt0(k.neu),'var(--dim)','不计收支')}
+  ${_card('待复核',k.rev,'var(--warn)')}
+  ${_card('自动率',k.auto+'%','var(--ok)')}
+  ${_card('覆盖天数',k.sp.days+' 天','',k.sp.min+' ~ '+k.sp.max)}
+</div>`;}
+function barsC(arr,total){const mx=Math.max(1,...arr.map(a=>a[1]));return arr.length?arr.map(([k,v])=>`<div class="brow"><div class="lab" title="${esc(k)}">${esc(k)}</div><div class="tr"><i style="width:${(v/mx*100).toFixed(1)}%"></i></div><div class="val">${v}${total?` <span class="mini">${Math.round(v/total*100)}%</span>`:''}</div></div>`).join(''):'<div class="hint">无数据</div>';}
+function line2(expArr,incArr){const months=[...new Set([...expArr.map(a=>a[0]),...incArr.map(a=>a[0])])].sort();if(!months.length)return '<div class="hint">无数据</div>';const em=Object.fromEntries(expArr),im=Object.fromEntries(incArr);const W=960,H=250,pl=56,pb=30,pt=12,pr=12;const mx=Math.max(1,...months.map(m=>Math.max(em[m]||0,im[m]||0)));const sx=i=>pl+(W-pl-pr)*(months.length>1?i/(months.length-1):0);const sy=v=>pt+(H-pt-pb)*(1-v/mx);const path=arr=>arr.map((v,i)=>(i?'L':'M')+sx(i).toFixed(1)+' '+sy(v).toFixed(1)+' ').join('');const eP=path(months.map(m=>em[m]||0)),iP=path(months.map(m=>im[m]||0));let xl='';months.forEach((m,i)=>{if(months.length<=14||i%Math.ceil(months.length/14)===0)xl+=`<text x="${sx(i).toFixed(1)}" y="${H-8}" font-size="10" fill="#8b93a7" text-anchor="middle">${m.slice(2)}</text>`;});return `<svg viewBox="0 0 ${W} ${H}"><line x1="${pl}" y1="${H-pb}" x2="${W-pr}" y2="${H-pb}" stroke="#262b36"/><path d="${eP}" fill="none" stroke="#ff7a7a" stroke-width="2"/><path d="${iP}" fill="none" stroke="#37c98b" stroke-width="2"/>${xl}<text x="6" y="16" font-size="10" fill="#8b93a7">${fmt0(mx)}</text><g font-size="11"><rect x="${W-150}" y="8" width="10" height="10" fill="#ff7a7a"/><text x="${W-136}" y="18" fill="#8b93a7">支出</text><rect x="${W-90}" y="8" width="10" height="10" fill="#37c98b"/><text x="${W-76}" y="18" fill="#8b93a7">收入</text></g></svg>`;}
 function viewReports(){
-  const exp=ROWS.filter(r=>r.type==='expense'),inc=ROWS.filter(r=>r.type==='income');
-  const expSum=exp.reduce((s,r)=>s+(+r.amount||0),0),incSum=inc.reduce((s,r)=>s+(+r.amount||0),0);
-  const bySrc={};exp.forEach(r=>{bySrc[r.source]=(bySrc[r.source]||0)+(+r.amount||0);});
-  const byPur={};exp.forEach(r=>{const p=r.purpose_l1||'其他';byPur[p]=(byPur[p]||0)+(+r.amount||0);});
-  const byMon={};exp.forEach(r=>{const m=(r.datetime||'').slice(0,7);if(m)byMon[m]=(byMon[m]||0)+(+r.amount||0);});
-  const purArr=Object.entries(byPur).sort((a,b)=>b[1]-a[1]).slice(0,14);
-  const monArr=Object.entries(byMon).sort((a,b)=>a[0]<b[0]?-1:1);
-  $('#topbar').innerHTML=`<h1>收支看板</h1>`;
+  const k=_kpi();
+  const expR=ROWS.filter(r=>r.type==='expense'),incR=ROWS.filter(r=>r.type==='income');
+  const byMonE={},byMonI={};expR.forEach(r=>{const m=(r.datetime||'').slice(0,7);if(m)byMonE[m]=(byMonE[m]||0)+(+r.amount||0);});incR.forEach(r=>{const m=(r.datetime||'').slice(0,7);if(m)byMonI[m]=(byMonI[m]||0)+(+r.amount||0);});
+  const em=Object.entries(byMonE).sort((a,b)=>a[0]<b[0]?-1:1),im=Object.entries(byMonI).sort((a,b)=>a[0]<b[0]?-1:1);
+  const pur=_agg(expR,r=>r.purpose_l1).slice(0,12);
+  const typeRows=[['支出',k.exp],['收入',k.inc],['中性',k.neu]];
+  $('#topbar').innerHTML=`<h1>收支总览</h1><div class="grow"></div><span class="mini">净结余 ${fmt0(k.net)}</span>`;
+  $('#view').innerHTML=`${_kpis()}
+    <div class="box"><h2>月度趋势 · 支出 vs 收入</h2>${line2(em,im)}</div>
+    <div class="grid2">
+      <div class="box"><h2>支出 · 按用途（前 12）</h2>${bars(pur,k.exp)}</div>
+      <div class="box"><h2>收支类型规模</h2>${bars(typeRows,k.exp+k.inc+k.neu)}<p class="mini" style="margin-top:10px">中性/转账为账户间资金运动（提现、互转、还款、理财申赎、外汇），不计收支。</p></div>
+    </div>`;
+}
+function viewReportsStructure(){
+  const expR=ROWS.filter(r=>r.type==='expense'),incR=ROWS.filter(r=>r.type==='income');
+  const expSum=_sum(expR),incSum=_sum(incR);
+  $('#topbar').innerHTML=`<h1>收支结构</h1>`;
   $('#view').innerHTML=`
-    <div class="cards">
-      <div class="card"><div class="k">总记录</div><div class="v">${ROWS.length.toLocaleString()}</div></div>
-      <div class="card"><div class="k">支出合计</div><div class="v" style="color:var(--exp)">${fmt0(expSum)}</div></div>
-      <div class="card"><div class="k">收入合计</div><div class="v" style="color:var(--inc)">${fmt0(incSum)}</div></div>
-      <div class="card"><div class="k">待复核</div><div class="v" style="color:var(--warn)">${ROWS.filter(isReview).length}</div></div>
+    <div class="grid2">
+      <div class="box"><h2>支出 · 按用途</h2>${bars(_agg(expR,r=>r.purpose_l1),expSum)}</div>
+      <div class="box"><h2>支出 · 按来源</h2>${bars(_agg(expR,r=>r.source),expSum)}</div>
     </div>
     <div class="grid2">
-      <div class="box"><h2>支出 · 按来源</h2>${bars(Object.entries(bySrc).sort((a,b)=>b[1]-a[1]),expSum)}</div>
-      <div class="box"><h2>支出 · 按用途</h2>${bars(purArr,expSum)}</div>
-    </div>
-    <div class="box"><h2>支出 · 月度趋势</h2>${line(monArr)}</div>`;
+      <div class="box"><h2>收入 · 按用途</h2>${bars(_agg(incR,r=>r.purpose_l1),incSum)}</div>
+      <div class="box"><h2>收入 · 按来源</h2>${bars(_agg(incR,r=>r.source),incSum)}</div>
+    </div>`;
 }
+function viewReportsQuality(){
+  const rev=ROWS.filter(isReview);const neuR=ROWS.filter(r=>r.type==='neutral');
+  const hb=ROWS.filter(r=>(((r.category||'')+(r.counterparty||'')+(r.note||'')).indexOf('红包')>=0));
+  const hbIn=_sum(hb.filter(r=>r.type==='income')),hbEx=_sum(hb.filter(r=>r.type==='expense'));
+  const merch=_agg(ROWS.filter(r=>r.type==='expense'),r=>(r.counterparty||'').trim()||'（空）').slice(0,15);
+  $('#topbar').innerHTML=`<h1>质量与来源</h1>`;
+  $('#view').innerHTML=`
+    <div class="grid2">
+      <div class="box"><h2>待复核 · 按来源（${rev.length} 笔）</h2>${barsC(_aggCount(rev,r=>r.source||'未知'),rev.length)}<p class="mini" style="margin-top:8px">无对手方 ${rev.filter(r=>!(r.counterparty||'').trim()).length} 笔（多为银行流水，AI 也难判断）。</p></div>
+      <div class="box"><h2>判定来源分布</h2>${barsC(_aggCount(ROWS,r=>r.classify_by||'none'))}</div>
+    </div>
+    <div class="grid2">
+      <div class="box"><h2>中性/转账 · 按类（不计收支）</h2>${bars(_agg(neuR,r=>(r.purpose_l1||'')+'/'+(r.purpose_l2||'')).slice(0,12),Math.max(1,_sum(neuR)))}</div>
+      <div class="box"><h2>红包</h2>${bars([['收到红包',hbIn],['发出红包',hbEx]],Math.max(1,hbIn+hbEx))}<p class="mini" style="margin-top:8px">共 ${hb.length} 笔；发出=人情往来/红包，收到=收入/红包，退款=退款冲正。</p></div>
+    </div>
+    <div class="box"><h2>支出 · Top 15 商户</h2>${bars(merch,_sum(ROWS.filter(r=>r.type==='expense')))}</div>`;
+}
+
 function bars(arr,total){const mx=Math.max(1,...arr.map(a=>a[1]));return arr.length?arr.map(([k,v])=>`<div class="brow"><div class="lab" title="${esc(k)}">${esc(k)}</div><div class="tr"><i style="width:${(v/mx*100).toFixed(1)}%"></i></div><div class="val">${fmt0(v)} <span class="mini">${total?Math.round(v/total*100):0}%</span></div></div>`).join(''):'<div class="hint">无数据</div>';}
 function line(arr){if(!arr.length)return '<div class="hint">无数据</div>';const W=900,H=220,pl=50,pb=28,pt=10,pr=12;const mx=Math.max(1,...arr.map(a=>a[1]));const sx=i=>pl+(W-pl-pr)*(arr.length>1?i/(arr.length-1):0);const sy=v=>pt+(H-pt-pb)*(1-v/mx);let d='',dots='',xl='';arr.forEach(([m,v],i)=>{const x=sx(i),y=sy(v);d+=(i?'L':'M')+x.toFixed(1)+' '+y.toFixed(1)+' ';dots+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.5" fill="#4f8cff"/>`;if(arr.length<=14||i%Math.ceil(arr.length/14)===0)xl+=`<text x="${x.toFixed(1)}" y="${H-8}" font-size="10" fill="#8b93a7" text-anchor="middle">${m.slice(2)}</text>`;});return `<svg viewBox="0 0 ${W} ${H}"><line x1="${pl}" y1="${H-pb}" x2="${W-pr}" y2="${H-pb}" stroke="#262b36"/><path d="${d}" fill="none" stroke="#4f8cff" stroke-width="2"/>${dots}${xl}</svg>`;}
 
@@ -728,19 +771,56 @@ function startApp(){
   else loadView(S.viewId||'all');
   render();
 }
+async function authApi(path, body){
+  const r=await fetch(path,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+  let data={};try{data=await r.json();}catch(e){}
+  return {ok:r.ok,status:r.status,data};
+}
 function showAuthGate(msg){
   const d=document.createElement('div');d.id='authgate';
   d.innerHTML='<div style="position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:200">'
-    +'<div style="background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:28px;width:360px;text-align:center">'
-    +'<div style="font-size:18px;font-weight:700;margin-bottom:6px">billkit</div>'
-    +'<div class="mini" style="margin-bottom:18px">使用创业OS 账号登录后访问</div>'
-    +'<button class="primary" id="gateLogin" style="width:100%;padding:10px">使用创业OS 登录</button>'
-    +'<div class="mini" id="gateMsg" style="margin-top:10px">'+esc(msg||'')+'</div>'
-    +'<button class="ghost" id="gateRetry" style="margin-top:8px">我已登录，重试</button>'
-    +'</div></div>';
+    +'<div style="background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:24px;width:380px;max-width:92vw">'
+    +'<div style="text-align:center;font-size:18px;font-weight:700">billkit</div>'
+    +'<div style="display:flex;justify-content:center;gap:8px;margin:12px 0"><button id="gtabLogin" class="on">登录</button><button id="gtabReg">注册</button></div>'
+    +'<div id="gLogin"><button class="primary" id="gateLogin" style="width:100%;padding:10px">使用创业OS 登录</button><div class="mini" id="gateMsg" style="margin-top:10px;text-align:center">'+esc(msg||'')+'</div><button class="ghost" id="gateRetry" style="width:100%;margin-top:8px">我已登录，重试</button></div>'
+    +'<div id="gReg" style="display:none">'
+    +'<div class="fitem"><label>邮箱</label><input id="rgEmail" type="email" placeholder="you@example.com"></div>'
+    +'<div class="fitem"><label>验证码</label><div style="display:flex;gap:8px"><input id="rgCode" inputmode="numeric" placeholder="6位验证码" style="flex:1"><button id="rgSend" class="ghost" style="white-space:nowrap">发送验证码</button></div></div>'
+    +'<div class="fitem"><label>姓名</label><input id="rgName" placeholder="你的名字"></div>'
+    +'<div class="fitem"><label>密码</label><input id="rgPwd" type="password" placeholder="至少8位"></div>'
+    +'<label class="mini" style="display:flex;gap:6px;align-items:flex-start;margin:6px 0"><input type="checkbox" id="rgAgree" style="margin-top:3px"> 我已阅读并同意服务条款、隐私政策与责任限制条款</label>'
+    +'<button class="primary" id="rgSubmit" style="width:100%;padding:10px">注册并进入</button>'
+    +'<div class="mini" id="rgMsg" style="margin-top:8px;text-align:center"></div>'
+    +'</div></div></div>';
   document.body.appendChild(d);
-  document.getElementById('gateLogin').onclick=function(){window.open('https://app.finlaw.cloud/','_blank');};
-  document.getElementById('gateRetry').onclick=function(){location.reload();};
+  const g=id=>document.getElementById(id);
+  const setMsg=(id,t)=>{const e=g(id);if(e)e.textContent=t;};
+  g('gtabLogin').onclick=()=>{g('gLogin').style.display='';g('gReg').style.display='none';g('gtabLogin').classList.add('on');g('gtabReg').classList.remove('on');};
+  g('gtabReg').onclick=()=>{g('gLogin').style.display='none';g('gReg').style.display='';g('gtabReg').classList.add('on');g('gtabLogin').classList.remove('on');};
+  g('gateLogin').onclick=()=>window.open('https://app.finlaw.cloud/','_blank');
+  g('gateRetry').onclick=()=>location.reload();
+  let timer=null;
+  g('rgSend').onclick=async()=>{
+    if(timer)return;
+    const email=(g('rgEmail').value||'').trim();
+    if(!email){setMsg('rgMsg','请填写邮箱');return;}
+    g('rgSend').disabled=true;setMsg('rgMsg','发送中…');
+    const r=await authApi('/api/auth/send-register-code',{email});
+    if(r.ok){setMsg('rgMsg','验证码已发送');let cd=60;g('rgSend').textContent=cd+'s';timer=setInterval(()=>{cd--;if(cd<=0){clearInterval(timer);timer=null;g('rgSend').disabled=false;g('rgSend').textContent='发送验证码';}else{g('rgSend').textContent=cd+'s';}},1000);}
+    else{setMsg('rgMsg',(r.data&&r.data.error)||'发送失败');g('rgSend').disabled=false;}
+  };
+  g('rgSubmit').onclick=async()=>{
+    const email=(g('rgEmail').value||'').trim(),code=(g('rgCode').value||'').trim(),name=(g('rgName').value||'').trim(),pwd=g('rgPwd').value||'';
+    if(!email||!code||!pwd){setMsg('rgMsg','请填写邮箱、验证码、密码');return;}
+    if(pwd.length<8){setMsg('rgMsg','密码至少 8 位');return;}
+    if(!g('rgAgree').checked){setMsg('rgMsg','请先勾选同意条款');return;}
+    g('rgSubmit').disabled=true;setMsg('rgMsg','注册中…');
+    const reg=await authApi('/api/auth/register',{email,password:pwd,name,code,terms_accepted:true,liability_terms_accepted:true,product:'billkit'});
+    if(!reg.ok){setMsg('rgMsg',(reg.data&&reg.data.error)||'注册失败');g('rgSubmit').disabled=false;return;}
+    const lg=await authApi('/api/auth/login',{email,password:pwd});
+    if(!lg.ok){setMsg('rgMsg','注册成功，请用登录入口登录');g('rgSubmit').disabled=false;return;}
+    location.reload();
+  };
 }
 async function bootAuth(){
   try{
