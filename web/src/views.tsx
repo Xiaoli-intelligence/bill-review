@@ -400,17 +400,15 @@ export function Ledger() {
 
 /* ================= 导入 / 批次 / 来源 / AI ================= */
 export function Ingest() {
+  const cmd = 'python3 scripts/make_workbench.py --input 你的账单.xlsx --out build/workbench.html --open';
   return (
     <div className="box form">
-      <div className="vbar">{['① 选文件', '② 确认来源与映射', '③ 处理选项', '④ 生成工作台'].map((s, i) => <React.Fragment key={s}>{i ? <span className="mini">→</span> : null}<Chip on={i === 0}>{s}</Chip></React.Fragment>)}</div>
-      <div className="fitem"><label>① 选择账单文件</label><input type="file" multiple accept=".csv,.xlsx,.xls" /></div>
-      <div className="fitem"><label>② 来源自动识别</label><p className="mini">按表头指纹自动识别 微信/支付宝/工行/招行/通用/列映射；无法识别时提示改列映射 profile。</p></div>
-      <div className="fitem"><label>③ 处理选项</label>
-        <label className="mini" style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}><input type="checkbox" defaultChecked style={{ width: 'auto' }} /> 跨渠道去重</label>
-        <label className="mini" style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13, marginLeft: 14 }}><input type="checkbox" defaultChecked style={{ width: 'auto' }} /> 叠加知识库</label></div>
-      <div className="fitem"><label>④ 生成（命令行等价）</label>
-        <pre className="kbd" style={{ display: 'block', padding: 10, whiteSpace: 'pre-wrap' }}>python3 scripts/make_workbench.py --input 你的账单.xlsx --out build/workbench.html --open</pre>
-        <p className="mini">工作台是内嵌数据的离线单文件；导入与分类在本地引擎完成，不上传。真正生成用上面的命令（或 <code className="kbd">billkit all</code>）。</p></div>
+      <h2>导入流程（在本地引擎执行）</h2>
+      <p className="mini">工作台是「导入结果的只读视图」；真正的导入与分类在本地命令行完成，不上传、不联网。步骤如下：</p>
+      <div className="fitem"><label>① 放好原始账单</label><p className="mini">把微信 / 支付宝 / 工行 / 招行 的导出文件放到本地任意目录。</p></div>
+      <div className="fitem"><label>② 运行生成命令</label><pre className="kbd" style={{ display: 'block', padding: 10, whiteSpace: 'pre-wrap' }}>{cmd}</pre><p className="mini">来源按表头指纹自动识别；日志会输出识别到的来源、条数与自动率。</p></div>
+      <div className="fitem"><label>③ 打开生成的工作台</label><p className="mini">生成后自动打开（或手动双击 <code className="kbd">build/workbench.html</code>），在此复核、批量改分类、导出。</p></div>
+      <p className="mini">进阶：<code className="kbd">billkit all</code> 全流程、<code className="kbd">billkit ai</code> 可选 AI 预分类、<code className="kbd">billkit migrate</code> + <code className="kbd">billkit serve</code> 起本地服务。</p>
     </div>
   );
 }
@@ -450,18 +448,40 @@ export function AI() {
 /* ================= 分类体系 / 商户规则 ================= */
 export function Taxonomy() {
   const L1s = C.taxL1();
+  const [sel, setSel] = useState<string>(L1s[0] || '');
   const [newL1, setNewL1] = useState('');
-  const [l2map, setL2map] = useState<Record<string, string>>(() => { const m: Record<string, string> = {}; L1s.forEach((t) => (m[t] = C.taxL2All(t).join(', '))); return m; });
-  const saveL2 = () => { const m = C.taxL2(); Object.keys(l2map).forEach((k) => { m[k] = l2map[k].split(',').map((s) => s.trim()).filter(Boolean); }); C.saveJSON(C.TAX_L2_KEY, m); alert('已保存到本机'); };
+  const [l2, setL2] = useState<Record<string, string>>(() => { const m: Record<string, string> = {}; L1s.forEach((t) => (m[t] = C.taxL2All(t).join(', '))); return m; });
+  const [tag, setTag] = useState('');
+  const cur = sel || L1s[0] || '';
+  const tags = (l2[cur] || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const setTags = (arr: string[]) => setL2((prev) => ({ ...prev, [cur]: arr.join(', ') }));
+  const saveL2 = () => { const m = C.taxL2(); Object.keys(l2).forEach((k) => { m[k] = l2[k].split(',').map((x) => x.trim()).filter(Boolean); }); C.saveJSON(C.TAX_L2_KEY, m); alert('已保存到本机'); };
   return (
     <div className="box">
-      <div className="view-toolbar"><input placeholder="新增一级名称" style={{ width: 200 }} value={newL1} onChange={(e) => setNewL1(e.target.value)} /><button className="primary" onClick={() => { const n = C.addCustomL1(newL1); if (!n) return; setNewL1(''); setL2map((p) => ({ ...p, [n]: p[n] || '' })); C.refresh(); }}>＋ 新增一级</button><div className="grow" /><button className="primary" onClick={saveL2}>保存二级</button></div>
-      <h2>用途分类（一级 {L1s.length} 类 · 二级为该类常用细分）</h2>
-      <div className="form">{L1s.map((t, i) => (
-        <div className="fitem" key={t}><label style={{ display: 'flex', alignItems: 'center', gap: 8 }}><span>{i + 1}. {t}</span>{C.isCustomL1(t) ? <><span className="mini">自定义</span><button className="ghost" style={{ padding: '1px 8px', marginLeft: 'auto' }} onClick={() => { if (confirm('删除一级「' + t + '」？已使用该分类的行会保留原值。')) { C.delCustomL1(t); C.refresh(); } }}>删除一级</button></> : null}</label>
-          <textarea rows={1} placeholder="二级分类，逗号分隔（可选）" value={l2map[t] || ''} onChange={(e) => setL2map((p) => ({ ...p, [t]: e.target.value }))} /></div>
-      ))}</div>
-      <p className="mini">自定义分类存本机；导出知识库与复核结果仍以引擎 taxonomy 为准。</p>
+      <div className="view-toolbar">
+        <input placeholder="新增一级名称" style={{ width: 200 }} value={newL1} onChange={(e) => setNewL1(e.target.value)} />
+        <button className="primary" onClick={() => { const n = C.addCustomL1(newL1); if (!n) return; setNewL1(''); setL2((prev) => ({ ...prev, [n]: prev[n] || '' })); setSel(n); C.refresh(); }}>＋ 新增一级</button>
+        <div className="grow" /><button className="primary" onClick={saveL2}>保存二级</button>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '240px 1fr', gap: 16, alignItems: 'start' }}>
+        <div className="tablewrap" style={{ maxHeight: 560, overflow: 'auto' }}>
+          <table><tbody>{L1s.map((t, i) => (
+            <tr key={t} onClick={() => setSel(t)} style={{ cursor: 'pointer', background: t === cur ? 'var(--accent-soft)' : undefined }}>
+              <td style={{ fontWeight: t === cur ? 600 : 400 }}>{i + 1}. {t}{C.isCustomL1(t) ? <span className="mini"> 自定义</span> : null}</td>
+            </tr>
+          ))}</tbody></table>
+        </div>
+        <div>
+          <div className="fitem"><label>{cur} · 二级分类（{tags.length}）</label>
+            <div className="tags" style={{ maxWidth: '100%', minHeight: 38 }}>
+              {tags.map((t) => <span className="tag" key={t}>{t}<span className="x" onClick={() => setTags(tags.filter((x) => x !== t))}>×</span></span>)}
+              <input placeholder="输入后回车添加" style={{ border: 0, background: 'transparent', minWidth: 140, flex: 1 }} value={tag} onChange={(e) => setTag(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && tag.trim()) { if (!tags.includes(tag.trim())) setTags([...tags, tag.trim()]); setTag(''); } }} />
+            </div>
+          </div>
+          {C.isCustomL1(cur) ? <button className="ghost danger" onClick={() => { if (confirm('删除一级「' + cur + '」？已使用该分类的行会保留原值。')) { C.delCustomL1(cur); setSel(L1s.find((x) => x !== cur) || ''); C.refresh(); } }}>删除该一级</button> : null}
+          <p className="mini" style={{ marginTop: 10 }}>自定义分类存本机；导出知识库与复核结果仍以引擎 taxonomy 为准。</p>
+        </div>
+      </div>
     </div>
   );
 }
@@ -474,9 +494,9 @@ export function Rules() {
     <div className="box">
       <div className="view-toolbar"><div className="grow" /><button onClick={() => C.exportKb()}>导出知识库</button></div>
       <h2>从复核结果聚合的商户→分类（前 300）</h2>
-      <div className="tablewrap"><table><thead><tr><th>商户/对手方</th><th>条数</th><th>主分类</th></tr></thead><tbody>
-        {arr.slice(0, 300).map((x) => <tr key={x.cp}><td>{x.cp}</td><td className="num">{x.n}</td><td><Badge>{x.l1}</Badge></td></tr>)}
-        {!arr.length ? <tr><td colSpan={3} className="hint">暂无数据</td></tr> : null}
+      <div className="tablewrap"><table><thead><tr><th>商户/对手方</th><th>条数</th><th>主分类</th><th>操作</th></tr></thead><tbody>
+        {arr.slice(0, 300).map((x) => <tr key={x.cp}><td>{x.cp}</td><td className="num">{x.n}</td><td><Badge>{x.l1}</Badge></td><td><button className="ghost" onClick={() => { C.MAPPING_RULES.push({ id: 'r_' + Date.now(), enabled: true, when: { fieldKey: 'counterparty', operator: 'is', value: x.cp }, set: { fieldKey: 'purpose_l1', value: x.l1 } }); C.saveRules(); alert('已转为映射规则：' + x.cp + ' → ' + x.l1 + '（可在「字段/值映射」查看应用）'); }}>转为映射规则</button></td></tr>)}
+        {!arr.length ? <tr><td colSpan={4} className="hint">暂无数据</td></tr> : null}
       </tbody></table></div>
       <p className="mini">「批量默认、单条例外」：把这些判断沉淀为可移植 JSON，下一批自动率单调上升。</p>
     </div>

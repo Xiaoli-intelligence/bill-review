@@ -8628,38 +8628,37 @@
     ] });
   }
   function Ingest() {
+    const cmd = "python3 scripts/make_workbench.py --input 你的账单.xlsx --out build/workbench.html --open";
     return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "box form", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "vbar", children: ["① 选文件", "② 确认来源与映射", "③ 处理选项", "④ 生成工作台"].map((s, i) => /* @__PURE__ */ jsxRuntimeExports.jsxs(React.Fragment, { children: [
-        i ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mini", children: "→" }) : null,
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Chip, { on: i === 0, children: s })
-      ] }, s)) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { children: "导入流程（在本地引擎执行）" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mini", children: "工作台是「导入结果的只读视图」；真正的导入与分类在本地命令行完成，不上传、不联网。步骤如下：" }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "fitem", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "① 选择账单文件" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "file", multiple: true, accept: ".csv,.xlsx,.xls" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "① 放好原始账单" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mini", children: "把微信 / 支付宝 / 工行 / 招行 的导出文件放到本地任意目录。" })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "fitem", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "② 来源自动识别" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mini", children: "按表头指纹自动识别 微信/支付宝/工行/招行/通用/列映射；无法识别时提示改列映射 profile。" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "② 运行生成命令" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "kbd", style: { display: "block", padding: 10, whiteSpace: "pre-wrap" }, children: cmd }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mini", children: "来源按表头指纹自动识别；日志会输出识别到的来源、条数与自动率。" })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "fitem", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "③ 处理选项" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "mini", style: { display: "inline-flex", gap: 6, alignItems: "center", fontSize: 13 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", defaultChecked: true, style: { width: "auto" } }),
-          " 跨渠道去重"
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "mini", style: { display: "inline-flex", gap: 6, alignItems: "center", fontSize: 13, marginLeft: 14 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", defaultChecked: true, style: { width: "auto" } }),
-          " 叠加知识库"
-        ] })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "fitem", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "④ 生成（命令行等价）" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "kbd", style: { display: "block", padding: 10, whiteSpace: "pre-wrap" }, children: "python3 scripts/make_workbench.py --input 你的账单.xlsx --out build/workbench.html --open" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "③ 打开生成的工作台" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mini", children: [
-          "工作台是内嵌数据的离线单文件；导入与分类在本地引擎完成，不上传。真正生成用上面的命令（或 ",
-          /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "kbd", children: "billkit all" }),
-          "）。"
+          "生成后自动打开（或手动双击 ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "kbd", children: "build/workbench.html" }),
+          "），在此复核、批量改分类、导出。"
         ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mini", children: [
+        "进阶：",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "kbd", children: "billkit all" }),
+        " 全流程、",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "kbd", children: "billkit ai" }),
+        " 可选 AI 预分类、",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "kbd", children: "billkit migrate" }),
+        " + ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "kbd", children: "billkit serve" }),
+        " 起本地服务。"
       ] })
     ] });
   }
@@ -8718,16 +8717,21 @@
   }
   function Taxonomy() {
     const L1s = taxL1();
+    const [sel, setSel] = reactExports.useState(L1s[0] || "");
     const [newL1, setNewL1] = reactExports.useState("");
-    const [l2map, setL2map] = reactExports.useState(() => {
+    const [l2, setL2] = reactExports.useState(() => {
       const m2 = {};
       L1s.forEach((t2) => m2[t2] = taxL2All(t2).join(", "));
       return m2;
     });
+    const [tag, setTag] = reactExports.useState("");
+    const cur = sel || L1s[0] || "";
+    const tags = (l2[cur] || "").split(",").map((x2) => x2.trim()).filter(Boolean);
+    const setTags = (arr) => setL2((prev) => ({ ...prev, [cur]: arr.join(", ") }));
     const saveL2 = () => {
       const m2 = taxL2();
-      Object.keys(l2map).forEach((k2) => {
-        m2[k2] = l2map[k2].split(",").map((s) => s.trim()).filter(Boolean);
+      Object.keys(l2).forEach((k2) => {
+        m2[k2] = l2[k2].split(",").map((x2) => x2.trim()).filter(Boolean);
       });
       saveJSON(TAX_L2_KEY, m2);
       alert("已保存到本机");
@@ -8739,37 +8743,51 @@
           const n2 = addCustomL1(newL1);
           if (!n2) return;
           setNewL1("");
-          setL2map((p2) => ({ ...p2, [n2]: p2[n2] || "" }));
+          setL2((prev) => ({ ...prev, [n2]: prev[n2] || "" }));
+          setSel(n2);
           refresh();
         }, children: "＋ 新增一级" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grow" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "primary", onClick: saveL2, children: "保存二级" })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("h2", { children: [
-        "用途分类（一级 ",
-        L1s.length,
-        " 类 · 二级为该类常用细分）"
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "form", children: L1s.map((t2, i) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "fitem", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 8 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-            i + 1,
-            ". ",
-            t2
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "240px 1fr", gap: 16, alignItems: "start" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "tablewrap", style: { maxHeight: 560, overflow: "auto" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("table", { children: /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: L1s.map((t2, i) => /* @__PURE__ */ jsxRuntimeExports.jsx("tr", { onClick: () => setSel(t2), style: { cursor: "pointer", background: t2 === cur ? "var(--accent-soft)" : void 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { style: { fontWeight: t2 === cur ? 600 : 400 }, children: [
+          i + 1,
+          ". ",
+          t2,
+          isCustomL1(t2) ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mini", children: " 自定义" }) : null
+        ] }) }, t2)) }) }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "fitem", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { children: [
+              cur,
+              " · 二级分类（",
+              tags.length,
+              "）"
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "tags", style: { maxWidth: "100%", minHeight: 38 }, children: [
+              tags.map((t2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "tag", children: [
+                t2,
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "x", onClick: () => setTags(tags.filter((x2) => x2 !== t2)), children: "×" })
+              ] }, t2)),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("input", { placeholder: "输入后回车添加", style: { border: 0, background: "transparent", minWidth: 140, flex: 1 }, value: tag, onChange: (e) => setTag(e.target.value), onKeyDown: (e) => {
+                if (e.key === "Enter" && tag.trim()) {
+                  if (!tags.includes(tag.trim())) setTags([...tags, tag.trim()]);
+                  setTag("");
+                }
+              } })
+            ] })
           ] }),
-          isCustomL1(t2) ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mini", children: "自定义" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "ghost", style: { padding: "1px 8px", marginLeft: "auto" }, onClick: () => {
-              if (confirm("删除一级「" + t2 + "」？已使用该分类的行会保留原值。")) {
-                delCustomL1(t2);
-                refresh();
-              }
-            }, children: "删除一级" })
-          ] }) : null
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { rows: 1, placeholder: "二级分类，逗号分隔（可选）", value: l2map[t2] || "", onChange: (e) => setL2map((p2) => ({ ...p2, [t2]: e.target.value })) })
-      ] }, t2)) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mini", children: "自定义分类存本机；导出知识库与复核结果仍以引擎 taxonomy 为准。" })
+          isCustomL1(cur) ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "ghost danger", onClick: () => {
+            if (confirm("删除一级「" + cur + "」？已使用该分类的行会保留原值。")) {
+              delCustomL1(cur);
+              setSel(L1s.find((x2) => x2 !== cur) || "");
+              refresh();
+            }
+          }, children: "删除该一级" }) : null,
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mini", style: { marginTop: 10 }, children: "自定义分类存本机；导出知识库与复核结果仍以引擎 taxonomy 为准。" })
+        ] })
+      ] })
     ] });
   }
   function Rules() {
@@ -8799,15 +8817,21 @@
         /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("th", { children: "商户/对手方" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("th", { children: "条数" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { children: "主分类" })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { children: "主分类" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { children: "操作" })
         ] }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("tbody", { children: [
           arr.slice(0, 300).map((x2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("td", { children: x2.cp }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "num", children: x2.n }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { children: x2.l1 }) })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { children: x2.l1 }) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { children: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "ghost", onClick: () => {
+              MAPPING_RULES.push({ id: "r_" + Date.now(), enabled: true, when: { fieldKey: "counterparty", operator: "is", value: x2.cp }, set: { fieldKey: "purpose_l1", value: x2.l1 } });
+              saveRules();
+              alert("已转为映射规则：" + x2.cp + " → " + x2.l1 + "（可在「字段/值映射」查看应用）");
+            }, children: "转为映射规则" }) })
           ] }, x2.cp)),
-          !arr.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("tr", { children: /* @__PURE__ */ jsxRuntimeExports.jsx("td", { colSpan: 3, className: "hint", children: "暂无数据" }) }) : null
+          !arr.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("tr", { children: /* @__PURE__ */ jsxRuntimeExports.jsx("td", { colSpan: 4, className: "hint", children: "暂无数据" }) }) : null
         ] })
       ] }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mini", children: "「批量默认、单条例外」：把这些判断沉淀为可移植 JSON，下一批自动率单调上升。" })
