@@ -100,6 +100,18 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDrawer(false);
+        if (C.S.adding) { C.S.adding = false; C.refresh(); }
+        if (C.S.panel) { C.S.panel = false; C.refresh(); }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   if (auth.state === 'checking') return <div className="hint" style={{ padding: 80 }}>正在校验登录状态…</div>;
   if (auth.state === 'gate') return <AuthGate msg={auth.msg} />;
 

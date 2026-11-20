@@ -561,13 +561,10 @@ export function Reports({ route }: { route: string }) {
   const tabs = C.REPORTS_TABS;
   const body = (() => {
     switch (route) {
-      case 'reports-structure': return <ReportStructure />;
-      case 'reports-share': return <ReportShare />;
-      case 'reports-cashflow': return <ReportCashflow />;
-      case 'reports-year': return <ReportYear />;
+      case 'reports-structure': return <><ReportStructure /><ReportShare /></>;
+      case 'reports-trend': return <><ReportCashflow /><ReportYear /></>;
       case 'reports-accounts': return <ReportAccounts />;
-      case 'reports-anomaly': return <ReportAnomaly />;
-      case 'reports-quality': return <ReportQuality />;
+      case 'reports-quality': return <><ReportQuality /><ReportAnomaly /></>;
       case 'reports-budget': return <ReportBudget />;
       default: return <ReportOverview />;
     }
@@ -575,6 +572,7 @@ export function Reports({ route }: { route: string }) {
   return (
     <div>
       <div className="vbar">{tabs.map(([id, name]) => <Chip key={id} on={route === id} onClick={() => { location.hash = '#/' + id; }}>{name}</Chip>)}</div>
+      <ScopeBar />
       {body}
     </div>
   );
@@ -589,7 +587,7 @@ function ReportOverview() {
   const months = [...new Set([...Object.keys(byMonE), ...Object.keys(byMonI)])].sort();
   return (
     <div>
-      <ScopeBar />
+      
       <KpiGrid items={[
         { k: '总笔数', v: k.total.toLocaleString() },
         { k: '收入合计', v: C.money(k.inc), color: 'var(--inc)' },
@@ -612,7 +610,7 @@ function ReportOverview() {
 function ReportStructure() {
   const expR = C.scopedRows().filter((r) => r.type === 'expense'), incR = C.scopedRows().filter((r) => r.type === 'income');
   const expSum = C.sum(expR), incSum = C.sum(incR);
-  return (<div><ScopeBar /><div className="grid2">
+  return (<div><div className="grid2">
     <div className="box"><h2>支出 · 按用途</h2><Bars data={C.agg(expR, (r) => r.purpose_l1)} total={expSum} valueFmt={C.money0} /></div>
     <div className="box"><h2>支出 · 按来源</h2><Bars data={C.agg(expR, (r) => r.source)} total={expSum} valueFmt={C.money0} /></div>
   </div><div className="grid2">
@@ -628,7 +626,7 @@ function ReportShare() {
   const expArr = L.filter((x) => x.exp > 0).map((x) => [x.l1, x.exp] as [string, number]).sort((a, b) => b[1] - a[1]);
   const incArr = L.filter((x) => x.inc > 0).map((x) => [x.l1, x.inc] as [string, number]).sort((a, b) => b[1] - a[1]);
   const l2 = C.agg(C.scopedRows().filter((r) => r.type === 'expense'), (r) => (r.purpose_l1 || '其他') + '·' + (r.purpose_l2 || '—')).slice(0, 20);
-  return (<div><ScopeBar /><div className="grid2">
+  return (<div><div className="grid2">
     <div className="box"><h2>支出 · 各板块占比</h2><Bars data={expArr} total={exp} valueFmt={C.money0} /></div>
     <div className="box"><h2>收入 · 各板块占比</h2><Bars data={incArr} total={inc} valueFmt={C.money0} /></div>
   </div>
@@ -644,7 +642,7 @@ function ReportCashflow() {
   C.scopedRows().forEach((r) => { const mm = (r.datetime || '').slice(0, 7); if (!mm) return; (by[mm] = by[mm] || { m: mm, inc: 0, exp: 0 }); if (r.type === 'income') by[mm].inc += +r.amount || 0; if (r.type === 'expense') by[mm].exp += +r.amount || 0; });
   const arr = Object.values(by).sort((a: any, b: any) => (a.m < b.m ? -1 : 1)) as any[];
   let cum = 0; arr.forEach((x) => { x.net = x.inc - x.exp; cum += x.net; x.cum = cum; });
-  return (<div><ScopeBar /><div className="box"><h2>累计净额（收入−支出）</h2><LineChart series={[{ label: '累计净额', color: '#2e4eb8', values: arr.map((x) => x.cum) }]} xLabels={arr.map((x) => x.m)} signed height={240} /></div>
+  return (<div><div className="box"><h2>累计净额（收入−支出）</h2><LineChart series={[{ label: '累计净额', color: '#2e4eb8', values: arr.map((x) => x.cum) }]} xLabels={arr.map((x) => x.m)} signed height={240} /></div>
     <div className="box"><h2>月度净额</h2><div className="tablewrap"><table><thead><tr>{['月份', '收入', '支出', '净额', '累计'].map((c) => <th key={c}>{c}</th>)}</tr></thead><tbody>
       {arr.map((x) => <tr key={x.m}><td>{C.monthLabel(x.m)}</td><td className="num">{C.money0(x.inc)}</td><td className="num">{C.money0(x.exp)}</td><td className="num" style={{ color: x.net >= 0 ? 'var(--inc)' : 'var(--exp)' }}>{C.money0(x.net)}</td><td className="num">{C.money0(x.cum)}</td></tr>)}
     </tbody></table></div></div></div>);
@@ -654,7 +652,7 @@ function ReportYear() {
   const m: Record<string, any> = {};
   C.scopedRows().forEach((r) => { const y = (r.datetime || '').slice(0, 4); if (!y) return; (m[y] = m[y] || { y, inc: 0, exp: 0, n: 0 }); m[y].n++; if (r.type === 'income') m[y].inc += +r.amount || 0; if (r.type === 'expense') m[y].exp += +r.amount || 0; });
   const L = Object.values(m).sort((a: any, b: any) => (a.y < b.y ? -1 : 1)) as any[];
-  return (<div><ScopeBar /><div className="grid2">
+  return (<div><div className="grid2">
     <div className="box"><h2>各年支出</h2><Bars data={L.map((x) => [x.y, x.exp])} valueFmt={C.money0} /></div>
     <div className="box"><h2>各年收入</h2><Bars data={L.map((x) => [x.y, x.inc])} valueFmt={C.money0} /></div>
   </div><div className="box"><h2>年度汇总</h2><div className="tablewrap"><table><thead><tr>{['年度', '收入', '支出', '净额', '笔数'].map((c) => <th key={c}>{c}</th>)}</tr></thead><tbody>
@@ -667,7 +665,7 @@ function ReportAccounts() {
   C.scopedRows().forEach((r) => { const k = r.source || '未知'; (m[k] = m[k] || { s: k, inc: 0, exp: 0, neu: 0, n: 0 }); m[k].n++; if (r.type === 'income') m[k].inc += +r.amount || 0; else if (r.type === 'expense') m[k].exp += +r.amount || 0; else m[k].neu += +r.amount || 0; });
   const L = Object.values(m).sort((a: any, b: any) => (b.inc + b.exp) - (a.inc + a.exp)) as any[];
   const netArr = L.map((x) => [x.s, Math.abs(x.inc - x.exp)] as [string, number]).sort((a, b) => b[1] - a[1]);
-  return (<div><ScopeBar /><div className="box"><h2>各来源 / 账户 收支与净流</h2><div className="tablewrap"><table><thead><tr>{['来源', '收入', '支出', '中性', '净流', '笔数'].map((c) => <th key={c}>{c}</th>)}</tr></thead><tbody>
+  return (<div><div className="box"><h2>各来源 / 账户 收支与净流</h2><div className="tablewrap"><table><thead><tr>{['来源', '收入', '支出', '中性', '净流', '笔数'].map((c) => <th key={c}>{c}</th>)}</tr></thead><tbody>
     {L.map((x) => <tr key={x.s}><td>{x.s}</td><td className="num">{C.money0(x.inc)}</td><td className="num">{C.money0(x.exp)}</td><td className="num">{C.money0(x.neu)}</td><td className="num" style={{ color: x.inc - x.exp >= 0 ? 'var(--inc)' : 'var(--exp)' }}>{C.money0(x.inc - x.exp)}</td><td className="num">{x.n}</td></tr>)}
   </tbody></table></div></div>
     <div className="box"><h2>净流规模（绝对值）</h2><Bars data={netArr} valueFmt={C.money0} /></div></div>);
@@ -681,7 +679,7 @@ function ReportAnomaly() {
     {arr.slice(0, 30).map((r) => <tr key={r._id}><td>{(r.datetime || '').slice(0, 10)}</td><td>{r.counterparty}</td><td>{r.type}</td><td className="num">{(+r.amount || 0).toFixed(2)}</td><td>{r.purpose_l1}</td><td>{r.source}</td></tr>)}
     {!arr.length ? <tr><td colSpan={6} className="hint">无</td></tr> : null}
   </tbody></table></div>);
-  return (<div><ScopeBar /><KpiGrid items={[{ k: '大额(≥5000)', v: big.length }, { k: '低置信(<0.6)', v: low.length }, { k: '待复核且大额', v: revBig.length }]} />
+  return (<div><KpiGrid items={[{ k: '大额(≥5000)', v: big.length }, { k: '低置信(<0.6)', v: low.length }, { k: '待复核且大额', v: revBig.length }]} />
     <div className="box"><h2>大额 Top 30</h2>{tbl(big)}</div><div className="box"><h2>待复核且大额(≥1000) Top 30</h2>{tbl(revBig)}</div></div>);
 }
 
@@ -690,7 +688,7 @@ function ReportQuality() {
   const hb = C.scopedRows().filter((r) => (((r.category || '') + (r.counterparty || '') + (r.note || '')).indexOf('红包') >= 0));
   const hbIn = C.sum(hb.filter((r) => r.type === 'income')), hbEx = C.sum(hb.filter((r) => r.type === 'expense'));
   const merch = C.agg(C.scopedRows().filter((r) => r.type === 'expense'), (r) => (r.counterparty || '').trim() || '（空）').slice(0, 15);
-  return (<div><ScopeBar /><div className="grid2">
+  return (<div><div className="grid2">
     <div className="box"><h2>待复核 · 按来源（{rev.length} 笔）</h2><Bars data={C.aggCount(rev, (r) => r.source || '未知')} total={rev.length} valueFmt={(n) => String(n)} /><p className="mini" style={{ marginTop: 8 }}>无对手方 {rev.filter((r) => !(r.counterparty || '').trim()).length} 笔（多为银行流水，AI 也难判断）。</p></div>
     <div className="box"><h2>判定来源分布</h2><Bars data={C.aggCount(C.scopedRows(), (r) => r.classify_by || 'none')} valueFmt={(n) => String(n)} /></div>
   </div><div className="grid2">
@@ -708,7 +706,7 @@ function ReportBudget() {
   const rowsL1 = Object.entries(m).sort((a, b) => b[1] - a[1]);
   const [bud, setBud] = useState<number>(() => parseFloat(localStorage.getItem('billkit_budget') || '0') || 0);
   const budv = bud || monthly;
-  return (<div><ScopeBar /><KpiGrid items={[
+  return (<div><KpiGrid items={[
     { k: '月度预算', v: C.money0(budv), sub: <span><input type="number" style={{ width: 110, marginTop: 6 }} value={Math.round(budv)} onChange={(e) => { const v = parseFloat(e.target.value) || 0; setBud(v); localStorage.setItem('billkit_budget', String(v)); C.apiPost('/api/budget', { value: v }); }} /></span> },
     { k: '月均支出', v: C.money0(monthly), color: 'var(--exp)' },
     { k: `最新月支出(${latest || '—'})`, v: C.money0(latestExp) },

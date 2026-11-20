@@ -275,6 +275,6 @@ export const NAV: { group: string; items: [string, string, string][] }[] = [
   { group: '导出', items: [['export', '台账导出', 'export'], ['exports', '导出记录', 'exports']] },
   { group: '设置', items: [['settings', '偏好设置', 'settings'], ['data', '数据隐私', 'data']] },
 ];
-export const REPORTS_TABS: [string, string][] = [['reports', '收支总览'], ['reports-structure', '收支结构'], ['reports-share', '分类占比'], ['reports-cashflow', '现金流'], ['reports-year', '年度对比'], ['reports-accounts', '账户对账'], ['reports-anomaly', '异常检测'], ['reports-quality', '质量来源'], ['reports-budget', '预算目标']];
+export const REPORTS_TABS: [string, string][] = [['reports', '收支总览'], ['reports-structure', '结构占比'], ['reports-trend', '趋势与现金流'], ['reports-accounts', '账户'], ['reports-quality', '数据质量'], ['reports-budget', '预算']];
 
 export function navActive(route: string) { return String(route || '').indexOf('reports') === 0 ? 'reports' : route; }

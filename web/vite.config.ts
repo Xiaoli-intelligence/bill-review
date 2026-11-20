@@ -11,7 +11,7 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     cssCodeSplit: false,
-    minify: false,
+    minify: 'esbuild',
     lib: {
       entry: 'src/main.tsx',
       name: 'BillkitWorkbench',

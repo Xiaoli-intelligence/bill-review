@@ -41,9 +41,8 @@ export function Topbar({ title, onMenu, user }: { title: string; onMenu: () => v
 const TITLES: Record<string, string> = {
   dashboard: '经营总览', inbox: '待办提醒', ingest: '数据导入', batches: '批次管理', sources: '来源与映射',
   transactions: '全部交易', ledger: '明细账本', taxonomy: '分类体系', rules: '商户规则', mapping: '字段 / 值映射',
-  ai: '智能分类', reports: '收支总览', 'reports-structure': '收支结构', 'reports-share': '分类占比',
-  'reports-cashflow': '现金流', 'reports-year': '年度对比', 'reports-accounts': '账户对账',
-  'reports-anomaly': '异常检测', 'reports-quality': '质量与来源', 'reports-budget': '预算目标',
+  ai: '智能分类', reports: '收支总览', 'reports-structure': '结构占比', 'reports-trend': '趋势与现金流', 'reports-accounts': '账户',
+  'reports-quality': '数据质量', 'reports-budget': '预算',
   export: '导出到账本', exports: '导出记录', settings: '偏好设置', data: '数据与隐私',
 };
 export function titleFor(route: string) { return TITLES[route] || '经营总览'; }
