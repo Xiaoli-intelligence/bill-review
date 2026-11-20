@@ -7272,6 +7272,7 @@
   function isReview(r2) {
     return r2.needs_review === true || r2.needs_review === "1" || r2.needs_review === 1;
   }
+  const DEFAULT_HIDDEN = ["confidence", "classify_by", "needs_review", "account", "note", "payment_method"];
   const S$1 = {
     route: "dashboard",
     viewId: "all",
@@ -7280,7 +7281,7 @@
     search: "",
     sorts: [],
     groupBy: "",
-    hidden: /* @__PURE__ */ new Set(),
+    hidden: new Set(DEFAULT_HIDDEN),
     selected: /* @__PURE__ */ new Set(),
     page: 0,
     pageSize: 60,
@@ -7460,7 +7461,7 @@
     S$1.conjunction = v2.conjunction || "and";
     S$1.sorts = JSON.parse(JSON.stringify(v2.sorts || []));
     S$1.groupBy = v2.groupings && v2.groupings[0] && v2.groupings[0].fieldKey || "";
-    S$1.hidden = new Set(v2.hiddenFields || []);
+    S$1.hidden = new Set(v2.hiddenFields && v2.hiddenFields.length ? v2.hiddenFields : DEFAULT_HIDDEN);
     S$1.page = 0;
     S$1.selected.clear();
   }
@@ -8164,6 +8165,13 @@
     };
     const cell = (f2, r2) => {
       const v2 = r2[f2.key];
+      if (f2.key === "counterparty") {
+        const alert2 = isReview(r2) ? /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "b-review", children: "待复核" }) : +r2.confidence < 0.6 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: "置信 " + r2.confidence, style: { color: "var(--warn)", marginLeft: 6 }, children: "⚠" }) : null;
+        return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "primary-cell", title: [r2.account, FMAP["classify_by"] && r2.classify_by].filter(Boolean).join(" · "), children: v2 || "" }),
+          alert2
+        ] });
+      }
       if (f2.type === "checkbox") return isReview(r2) ? /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "b-review", children: "待复核" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "b-ok", children: "已处理" });
       if (f2.type === "select") {
         const o = (f2.options || []).find((x2) => x2.value === v2);

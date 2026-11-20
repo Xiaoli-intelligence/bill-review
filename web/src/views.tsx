@@ -194,6 +194,10 @@ function Grid({ rows, cols }: { rows: any[]; cols: any[] }) {
   const toggleSort = (k: string) => { const cur = sortOf(k); if (!cur) S.sorts = [{ fieldKey: k, direction: 'asc' }]; else if (cur.direction === 'asc') cur.direction = 'desc'; else S.sorts = S.sorts.filter((s: any) => s.fieldKey !== k); S.page = 0; C.refresh(); };
   const cell = (f: any, r: any) => {
     const v = r[f.key];
+    if (f.key === 'counterparty') {
+      const alert = C.isReview(r) ? <Badge tone="b-review">待复核</Badge> : ((+r.confidence < 0.6) ? <span title={'置信 ' + r.confidence} style={{ color: 'var(--warn)', marginLeft: 6 }}>⚠</span> : null);
+      return <span><span className="primary-cell" title={[r.account, (C.FMAP['classify_by'] && r.classify_by)].filter(Boolean).join(' · ')}>{v || ''}</span>{alert}</span>;
+    }
     if (f.type === 'checkbox') return C.isReview(r) ? <Badge tone="b-review">待复核</Badge> : <Badge tone="b-ok">已处理</Badge>;
     if (f.type === 'select') { const o = (f.options || []).find((x: any) => x.value === v); return <Badge tone={o && o.tone ? 'b-' + o.tone : ''}>{C.optLabel(f, v) || v || ''}</Badge>; }
     if (f.type === 'number') return <span className={f.key === 'confidence' ? 'conf ' + (+v < 0.6 ? 'low' : '') : ''}>{f.key === 'amount' ? (+v || 0).toFixed(2) : (v || '')}</span>;

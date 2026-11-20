@@ -83,11 +83,14 @@ export function monthLabel(ym: string) { if (!ym || ym.length < 7) return ym || 
 export function pct(v: number, t: number) { return t ? ((v / t) * 100).toFixed(1) + '%' : '0%'; }
 export function isReview(r: AnyObj) { return r.needs_review === true || r.needs_review === '1' || r.needs_review === 1; }
 
+/* 交易表默认隐藏的从属字段（走列显隐/角标，不成默认列） */
+export const DEFAULT_HIDDEN = ['confidence','classify_by','needs_review','account','note','payment_method'];
+
 /* ---------- 会话状态（可变，组件刷新用） ---------- */
 export const S: AnyObj = {
   route: 'dashboard', viewId: 'all',
   groups: [{ conjunction: 'and', filters: [] }] as AnyObj[],
-  conjunction: 'and', search: '', sorts: [] as AnyObj[], groupBy: '', hidden: new Set<string>(),
+  conjunction: 'and', search: '', sorts: [] as AnyObj[], groupBy: '', hidden: new Set<string>(DEFAULT_HIDDEN),
   selected: new Set<string>(), page: 0, pageSize: 60, panel: false, adding: false,
   dateFrom: '', dateTo: '',
   ledL1: '', ledType: '', ledSource: '', ledSearch: '', ledMonth: null as string | null,
@@ -190,7 +193,7 @@ export function loadView(id: string) {
   S.conjunction = v.conjunction || 'and';
   S.sorts = JSON.parse(JSON.stringify(v.sorts || []));
   S.groupBy = (v.groupings && v.groupings[0] && v.groupings[0].fieldKey) || '';
-  S.hidden = new Set(v.hiddenFields || []);
+  S.hidden = new Set((v.hiddenFields && v.hiddenFields.length) ? v.hiddenFields : DEFAULT_HIDDEN);
   S.page = 0; S.selected.clear();
 }
 export function saveAsView(name: string) { const v = currentViewObj(); v.id = 'u_' + Date.now(); v.name = name || '我的视图'; SAVED_VIEWS.push(v); saveViews(); S.viewId = v.id; }
