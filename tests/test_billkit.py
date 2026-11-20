@@ -465,12 +465,21 @@ def test_cross_source_dedupe():
     assert any(r['source'] == 'wechat' for r in kept)
 
 
+def test_merchant_dict_new_batch():
+    from billkit.merchant_dict import merchant_lookup
+    assert merchant_lookup('湖南证照H5 身份证') == ('生活服务', '证照办理')
+    assert merchant_lookup('火山引擎订单') == ('生活服务', '云服务')
+    assert merchant_lookup('佰荟达 同城外送订单') == ('餐饮', '外卖')
+    assert merchant_lookup('米村拌饭') == ('餐饮', '正餐')
+    assert merchant_lookup('红姐 扫二维码付款 收款方备注:二维码收款') == ('人情往来', '转账')
+
+
 def main():
     tests = [test_sample_all, test_generic_adapter, test_wechat_adapter, test_alipay_adapter,
              test_knowledge_compounding, test_batch_idempotent_and_diff, test_incremental_filter,
              test_dedupe, test_export_targets, test_profile_targets, test_cli_exit_codes,
              test_icbc_adapter_csv, test_cmb_adapter_csv, test_excel_roundtrip, test_gbk_alipay,
-             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_workbench_dataset, test_make_workbench, test_education_false_positive, test_income_scholarship, test_campus_rules, test_own_account_transfer_neutral, test_webuild, test_server_health, test_flyway_migrations, test_merchant_dict_rules, test_cross_source_dedupe]
+             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_workbench_dataset, test_make_workbench, test_education_false_positive, test_income_scholarship, test_campus_rules, test_own_account_transfer_neutral, test_webuild, test_server_health, test_flyway_migrations, test_merchant_dict_rules, test_cross_source_dedupe, test_merchant_dict_new_batch]
     passed = 0
     for t in tests:
         t()
