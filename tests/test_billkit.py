@@ -317,11 +317,11 @@ def test_income_scholarship():
 
 def test_campus_rules():
     a = core.classify_rows([_row('北京林业大学', '商户消费', 'expense', '微信校园卡充值')], knowledge={})[0]
-    assert a['purpose_l1'] == '生活服务' and a['purpose_l2'] == '校园卡充值', a
+    assert a['purpose_l1'] == '餐饮' and a['purpose_l2'] == '食堂', a
     b = core.classify_rows([_row('多拉打印', '商户消费', 'expense', '多拉订单31964219')], knowledge={})[0]
     assert b['purpose_l2'] == '打印复印', b
     c = core.classify_rows([_row('北京林业大学直饮水服务点', '商户消费', 'expense', '微信扫一扫充值20元')], knowledge={})[0]
-    assert c['purpose_l2'] == '直饮水/洗浴', c
+    assert c['purpose_l2'] == '饮用水', c
     d = core.classify_rows([_row('某食堂', '商户消费', 'expense', '午餐')], knowledge={})[0]
     assert d['purpose_l1'] == '餐饮' and d['purpose_l2'] == '食堂', d
     e = core.classify_rows([_row('校医院', '商户消费', 'expense', '挂号')], knowledge={})[0]
@@ -333,7 +333,11 @@ def test_campus_rules():
     h = core.classify_rows([_row('北京林业大学', '商户消费', 'expense', '220401604-平台缴费', '5900.00')], knowledge={})[0]
     assert h['purpose_l1'] == '教育学习' and h['purpose_l2'] == '学费', h
     i = core.classify_rows([_row('北京林业大学', '商户消费', 'expense', '暂无商品简介', '40.00')], knowledge={})[0]
-    assert i['purpose_l1'] == '生活服务' and i['purpose_l2'] == '校园卡', i
+    assert i['purpose_l1'] == '餐饮' and i['purpose_l2'] == '食堂', i
+    j = core.classify_rows([_row('北京林业大学', '商户消费', 'expense', '澡堂淋浴 洗澡消费', '3.00')], knowledge={})[0]
+    assert j['purpose_l1'] == '生活服务' and j['purpose_l2'] == '洗浴', j
+    k = core.classify_rows([_row('北京林业大学', '商户消费', 'expense', '校园卡补卡工本费 25元', '25.00')], knowledge={})[0]
+    assert k['purpose_l1'] == '生活服务' and k['purpose_l2'] == '校园卡工本费', k
 
 
 def main():

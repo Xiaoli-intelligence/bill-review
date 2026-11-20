@@ -88,21 +88,30 @@ def kw_lookup(text):
 
 
 def campus_rule(cp, note, cat):
-    """校园相关消费的规则（在通用关键词之前命中，避免被商户名误伤）。
+    """校园相关消费规则（在通用关键词之前命中，避免商户名带「大学/店」被误伤）。
 
-    返回 (L1, L2, conf, by) 或 None。收入不在本函数处理。
+    优先级要点：换卡/补卡/工本费、洗澡 要在「校园卡=食堂」之前判断；
+    校园卡（含充值）按用户确认「基本只在食堂消费」归餐饮/食堂。
+    返回 (L1, L2, conf, by) 或 None；收入不在本函数处理。
     """
     t = (cp or '') + ' ' + (note or '') + ' ' + (cat or '')
 
     def has(*ks):
         return any(k in t for k in ks)
 
+    cp_is_campus = ('北京林业大学' in (cp or '')) or ('林业大学' in (cp or ''))
+    # 换卡 / 补卡 / 卡工本费（如丢卡补办 25 元）
+    if has('换卡', '补卡', '补办卡') or (has('工本费', '卡费') and ('校园卡' in t or cp_is_campus)):
+        return ('生活服务', '校园卡工本费', 0.85, 'campus')
+    # 洗澡 / 浴室 / 澡堂 / 淋浴
+    if has('洗澡', '浴室', '澡堂', '淋浴', '洗澡水'):
+        return ('生活服务', '洗浴', 0.85, 'campus')
+    # 直饮水 / 开水
+    if has('直饮水', '开水'):
+        return ('生活服务', '饮用水', 0.8, 'campus')
+    # 校园卡（含充值）→ 食堂（用户确认基本只在食堂消费）
     if '校园卡' in t:
-        if has('充值', '圈存', '充值码'):
-            return ('生活服务', '校园卡充值', 0.85, 'campus')
-        return ('生活服务', '校园卡', 0.8, 'campus')
-    if has('直饮水', '开水', '热水', '浴室', '澡堂'):
-        return ('生活服务', '直饮水/洗浴', 0.8, 'campus')
+        return ('餐饮', '食堂', 0.85, 'campus')
     if '食堂' in t:
         return ('餐饮', '食堂', 0.85, 'campus')
     if has('打印', '复印'):
@@ -115,7 +124,7 @@ def campus_rule(cp, note, cat):
         return ('生活服务', '通讯', 0.85, 'campus')
     if has('洗衣', '洗衣机'):
         return ('生活服务', '洗衣', 0.85, 'campus')
-    if has('体育馆', '游泳馆', '操场', '健身房'):
+    if has('体育馆', '游泳馆', '操场', '健身房') or has('羽毛球', '球馆', '场馆', '网球', '乒乓', '篮球', '足球', '预约场地'):
         return ('娱乐休闲', '运动', 0.85, 'campus')
     if has('学费', '学杂费'):
         return ('教育学习', '学费', 0.9, 'campus')
@@ -123,8 +132,6 @@ def campus_rule(cp, note, cat):
         return ('居住', '住宿费', 0.9, 'campus')
     if '平台缴费' in t:
         return ('教育学习', '学费', 0.75, 'campus')
-    if has('羽毛球', '球馆', '场馆', '网球', '乒乓', '篮球', '足球', '预约场地'):
-        return ('娱乐休闲', '运动', 0.85, 'campus')
     return None
 
 
@@ -220,7 +227,8 @@ def classify_rows(rows, knowledge=None):
                 if hit:
                     L1, L2 = hit; conf = 0.7; by = 'rule'
                 elif ('北京林业大学' in cp) or ('林业大学' in cp):
-                    L1, L2 = '生活服务', '校园卡'; conf = 0.65; by = 'campus'
+                    # 校园机构无其它线索的兜底：按校园卡≈食堂
+                    L1, L2 = '餐饮', '食堂'; conf = 0.6; by = 'campus'
                 elif cp and cp in knowledge:
                     kb = knowledge[cp] or {}
                     L1 = kb.get('l1') or '其他'; L2 = kb.get('l2') or ''
