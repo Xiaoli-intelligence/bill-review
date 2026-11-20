@@ -315,12 +315,33 @@ def test_income_scholarship():
     assert d['purpose_l1'] == '退款/冲正', d
 
 
+def test_campus_rules():
+    a = core.classify_rows([_row('北京林业大学', '商户消费', 'expense', '微信校园卡充值')], knowledge={})[0]
+    assert a['purpose_l1'] == '生活服务' and a['purpose_l2'] == '校园卡充值', a
+    b = core.classify_rows([_row('多拉打印', '商户消费', 'expense', '多拉订单31964219')], knowledge={})[0]
+    assert b['purpose_l2'] == '打印复印', b
+    c = core.classify_rows([_row('北京林业大学直饮水服务点', '商户消费', 'expense', '微信扫一扫充值20元')], knowledge={})[0]
+    assert c['purpose_l2'] == '直饮水/洗浴', c
+    d = core.classify_rows([_row('某食堂', '商户消费', 'expense', '午餐')], knowledge={})[0]
+    assert d['purpose_l1'] == '餐饮' and d['purpose_l2'] == '食堂', d
+    e = core.classify_rows([_row('校医院', '商户消费', 'expense', '挂号')], knowledge={})[0]
+    assert e['purpose_l1'] == '医疗健康', e
+    f = core.classify_rows([_row('广州某公司', '转账红包', 'income', '批量付款-北京林业大学第二届wteam邓湘雷资助金', '10000.00', 'alipay')], knowledge={})[0]
+    assert f['purpose_l1'] == '收入' and f['purpose_l2'] == '奖助学金', f
+    g = core.classify_rows([_row('北京林业大学', '商户消费', 'expense', '羽毛球馆预约', '40.00')], knowledge={})[0]
+    assert g['purpose_l1'] == '娱乐休闲' and g['purpose_l2'] == '运动', g
+    h = core.classify_rows([_row('北京林业大学', '商户消费', 'expense', '220401604-平台缴费', '5900.00')], knowledge={})[0]
+    assert h['purpose_l1'] == '教育学习' and h['purpose_l2'] == '学费', h
+    i = core.classify_rows([_row('北京林业大学', '商户消费', 'expense', '暂无商品简介', '40.00')], knowledge={})[0]
+    assert i['purpose_l1'] == '生活服务' and i['purpose_l2'] == '校园卡', i
+
+
 def main():
     tests = [test_sample_all, test_generic_adapter, test_wechat_adapter, test_alipay_adapter,
              test_knowledge_compounding, test_batch_idempotent_and_diff, test_incremental_filter,
              test_dedupe, test_export_targets, test_profile_targets, test_cli_exit_codes,
              test_icbc_adapter_csv, test_cmb_adapter_csv, test_excel_roundtrip, test_gbk_alipay,
-             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_education_false_positive, test_income_scholarship]
+             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_education_false_positive, test_income_scholarship, test_campus_rules]
     passed = 0
     for t in tests:
         t()

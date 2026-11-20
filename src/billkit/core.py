@@ -87,6 +87,47 @@ def kw_lookup(text):
     return None
 
 
+def campus_rule(cp, note, cat):
+    """校园相关消费的规则（在通用关键词之前命中，避免被商户名误伤）。
+
+    返回 (L1, L2, conf, by) 或 None。收入不在本函数处理。
+    """
+    t = (cp or '') + ' ' + (note or '') + ' ' + (cat or '')
+
+    def has(*ks):
+        return any(k in t for k in ks)
+
+    if '校园卡' in t:
+        if has('充值', '圈存', '充值码'):
+            return ('生活服务', '校园卡充值', 0.85, 'campus')
+        return ('生活服务', '校园卡', 0.8, 'campus')
+    if has('直饮水', '开水', '热水', '浴室', '澡堂'):
+        return ('生活服务', '直饮水/洗浴', 0.8, 'campus')
+    if '食堂' in t:
+        return ('餐饮', '食堂', 0.85, 'campus')
+    if has('打印', '复印'):
+        return ('教育学习', '打印复印', 0.85, 'campus')
+    if has('校医院', '医务室', '校医'):
+        return ('医疗健康', '门诊', 0.85, 'campus')
+    if has('图书馆', '借阅', '逾期费'):
+        return ('教育学习', '图书', 0.8, 'campus')
+    if has('校园网', '网费', '网络费'):
+        return ('生活服务', '通讯', 0.85, 'campus')
+    if has('洗衣', '洗衣机'):
+        return ('生活服务', '洗衣', 0.85, 'campus')
+    if has('体育馆', '游泳馆', '操场', '健身房'):
+        return ('娱乐休闲', '运动', 0.85, 'campus')
+    if has('学费', '学杂费'):
+        return ('教育学习', '学费', 0.9, 'campus')
+    if '住宿费' in t:
+        return ('居住', '住宿费', 0.9, 'campus')
+    if '平台缴费' in t:
+        return ('教育学习', '学费', 0.75, 'campus')
+    if has('羽毛球', '球馆', '场馆', '网球', '乒乓', '篮球', '足球', '预约场地'):
+        return ('娱乐休闲', '运动', 0.85, 'campus')
+    return None
+
+
 def src_account(src, pm):
     pm = pm or ''
     if src == 'wechat':
@@ -139,7 +180,7 @@ def classify_rows(rows, knowledge=None):
             L1 = '收入'
             if '退款' in itext:
                 L1, L2 = '退款/冲正', '退款'; conf = 0.8; by = 'refund'
-            elif ('奖学金' in itext) or ('助学金' in itext) or ('奖助' in itext):
+            elif ('奖学金' in itext) or ('助学金' in itext) or ('奖助' in itext) or ('资助' in itext):
                 L2 = '奖助学金'; conf = 0.9; by = 'type'
             elif ('工资' in itext) or ('薪资' in itext) or ('薪酬' in itext):
                 L2 = '工资'; conf = 0.9; by = 'type'
@@ -171,19 +212,25 @@ def classify_rows(rows, knowledge=None):
         elif cat in INVEST:
             L1 = '投资理财'; L2 = None; conf = 0.9; by = 'invest'
         else:
-            hit = kw_lookup(cp + ' ' + note + ' ' + cat)
-            if hit:
-                L1, L2 = hit; conf = 0.7; by = 'rule'
-            elif cp and cp in knowledge:
-                kb = knowledge[cp] or {}
-                L1 = kb.get('l1') or '其他'; L2 = kb.get('l2') or ''
-                cnt = int(kb.get('count', 1) or 1)
-                conf = 0.9 if cnt >= 2 else 0.8
-                by = 'knowledge'
-            elif cp in prior_best:
-                L1, L2 = prior_best[cp], None; conf = 0.6; by = 'prior'
+            cr = campus_rule(cp, note, cat)
+            if cr:
+                L1, L2, conf, by = cr
             else:
-                L1, L2 = '其他', '待分类'; conf = 0.2; by = 'none'
+                hit = kw_lookup(cp + ' ' + note + ' ' + cat)
+                if hit:
+                    L1, L2 = hit; conf = 0.7; by = 'rule'
+                elif ('北京林业大学' in cp) or ('林业大学' in cp):
+                    L1, L2 = '生活服务', '校园卡'; conf = 0.65; by = 'campus'
+                elif cp and cp in knowledge:
+                    kb = knowledge[cp] or {}
+                    L1 = kb.get('l1') or '其他'; L2 = kb.get('l2') or ''
+                    cnt = int(kb.get('count', 1) or 1)
+                    conf = 0.9 if cnt >= 2 else 0.8
+                    by = 'knowledge'
+                elif cp in prior_best:
+                    L1, L2 = prior_best[cp], None; conf = 0.6; by = 'prior'
+                else:
+                    L1, L2 = '其他', '待分类'; conf = 0.2; by = 'none'
         need = (by == 'none') or (conf < 0.6)
         rr = dict(r)
         rr.update(purpose_l1=L1, purpose_l2=L2 or '', confidence=round(conf, 2),
