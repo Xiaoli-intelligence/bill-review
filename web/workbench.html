@@ -149,7 +149,7 @@ let PREFS = loadJSON(PKEY,{});
 let SAVED_VIEWS = loadJSON(VKEY,[]);
 
 /* ---------- 状态 ---------- */
-const S = { route:'dashboard', viewId:'all', groups:[{conjunction:'and',filters:[]}], conjunction:'and', search:'', sorts:[], groupBy:'', hidden:new Set(), selected:new Set(), page:0, pageSize:60, panel:false };
+const S = { route:'dashboard', viewId:'all', groups:[{conjunction:'and',filters:[]}], conjunction:'and', search:'', sorts:[], groupBy:'', hidden:new Set(), selected:new Set(), page:0, pageSize:60, panel:false, adding:false };
 
 /* ---------- 工具 ---------- */
 const $=s=>document.querySelector(s);
@@ -341,8 +341,6 @@ function miniTable(rows){
 
 /* ---------- 交易（核心：多维表 + 筛选组） ---------- */
 function viewTransactions(){
-  const p=uqParams();
-  if(p.get('view')&&p.get('view')!==S.viewId){loadView(p.get('view'));}
   const rows=applyView();
   const cols=visibleFields();
   const showPanel=S.panel;
@@ -350,7 +348,7 @@ function viewTransactions(){
     <button id="btnFilter" class="${showPanel?'primary':''}">筛选${activeFilterCount()?' · '+activeFilterCount():''}</button>
     <input id="search" placeholder="搜索 对手方/备注/分类" value="${esc(S.search)}" style="width:180px">
     <button id="btnExportCsv">导出已复核 CSV</button>
-    <button id="btnExportKb">导出知识库</button>`;
+    <button id="btnExportKb">导出知识库</button><button class="primary" id="btnAdd">＋ 单笔补录</button>`;
   let html='';
   // 视图条
   html+=`<div class="vbar"><span class="mini">视图</span>
@@ -371,7 +369,9 @@ function viewTransactions(){
   // 表格
   html+=`<div class="tablewrap">${renderGrid(rows,cols)}</div>`;
   html+=`<div class="pager">${pagerText(rows.length)}</div>`;
+  if(S.adding)html+=renderAddModal();
   $('#view').innerHTML=html;
+  syncHash('replace');
 }
 function visibleFields(){return FIELDS.filter(f=>!S.hidden.has(f.key));}
 function activeFilterCount(){return S.groups.reduce((n,g)=>n+g.filters.filter(f=>{if(NO_VALUE[f.operator])return true;return (f.values&&f.values.length)||(f.value!==undefined&&f.value!==''&&f.value!=null)||f.value2;}).length,0);}
@@ -466,6 +466,43 @@ function pagerText(total){
   return `共 ${total} 行 · 第 ${S.page+1}/${pages} 页
     <button class="ghost" data-pg="-1" ${S.page<=0?'disabled':''}>上一页</button>
     <button class="ghost" data-pg="1" ${S.page>=pages-1?'disabled':''}>下一页</button>`;
+}
+
+/* ---------- 单笔补录（表单） ---------- */
+function renderAddModal(){
+  const now=new Date();
+  const pad=n=>(n<10?'0'+n:''+n);
+  const dt=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const srcs=(WB.sources&&WB.sources.length)?WB.sources:['wechat','alipay','icbc','cmb','other'];
+  return `<div data-addmodal style="position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:50">
+    <div style="background:var(--panel);border:1px solid var(--line2);border-radius:12px;padding:18px;width:520px;max-width:92vw;max-height:90vh;overflow:auto">
+      <div style="display:flex;align-items:center;margin-bottom:12px"><b>单笔补录</b><div class="grow"></div><button class="ghost" id="addCancel">取消</button></div>
+      <div class="form">
+        <div class="row"><div class="fitem"><label>时间</label><input id="af_datetime" type="datetime-local" value="${dt}"></div>
+          <div class="fitem"><label>金额</label><input id="af_amount" type="number" step="0.01" placeholder="0.00"></div></div>
+        <div class="row"><div class="fitem"><label>收支</label><select id="af_type"><option value="expense">支出</option><option value="income">收入</option><option value="neutral">中性</option></select></div>
+          <div class="fitem"><label>来源</label><select id="af_source">${srcs.map(s=>`<option>${esc(s)}</option>`).join('')}</select></div></div>
+        <div class="fitem"><label>对手方</label><input id="af_counterparty" placeholder="商户/对方"></div>
+        <div class="row"><div class="fitem"><label>用途一级</label><select id="af_l1">${TAX.map(t=>`<option>${esc(t)}</option>`).join('')}</select></div>
+          <div class="fitem"><label>用途二级</label><input id="af_l2"></div></div>
+        <div class="row"><div class="fitem"><label>账户</label><input id="af_account"></div>
+          <div class="fitem"><label>备注</label><input id="af_note"></div></div>
+      </div>
+      <div style="margin-top:14px;text-align:right"><button class="primary" id="addSave">保存并加入</button></div>
+    </div>
+  </div>`;
+}
+function addRow(){
+  const g=id=>{const el=document.getElementById(id);return el?el.value:'';};
+  const amt=parseFloat(g('af_amount')||'0')||0;
+  const cp=g('af_counterparty')||'';
+  if(!cp&&!amt){alert('请至少填写对手方或金额');return;}
+  const dt=(g('af_datetime')||'').replace('T',' ')||new Date().toISOString().slice(0,16).replace('T',' ');
+  const l1=g('af_l1')||'其他';
+  const row={_id:'m_'+Date.now(),counterparty:cp||'（手动）',datetime:dt,amount:amt.toFixed(2),type:g('af_type')||'expense',
+    purpose_l1:l1,purpose_l2:g('af_l2')||'',confidence:'1',classify_by:'manual',needs_review:false,
+    source:g('af_source')||'other',account:g('af_account')||'',note:g('af_note')||''};
+  ROWS.unshift(row); S.adding=false; S.page=0; render();
 }
 
 /* ---------- 新建导入（向导） ---------- */
@@ -605,19 +642,22 @@ function exportKb(){
 document.addEventListener('click',e=>{
   const t=e.target;
   const nav=t.closest('[data-route]'); if(nav){go(nav.dataset.route);return;}
-  const view=t.closest('[data-view]'); if(view){loadView(view.dataset.view);S.panel=false;render();return;}
+  const view=t.closest('[data-view]'); if(view){loadView(view.dataset.view);S.panel=false;syncHash('push');render();return;}
   if(t.id==='btnFilter'){S.panel=!S.panel;render();return;}
-  if(t.id==='addCond'||t.id==='addGroup'){if(t.id==='addGroup')S.groups.push({conjunction:'and',filters:[]});else S.groups[S.groups.length-1].filters.push({fieldKey:'purpose_l1',operator:'is',value:''});render();return;}
-  if(t.matches('[data-conj]')){S.conjunction=t.dataset.conj;render();return;}
-  if(t.matches('[data-gconj]')){S.groups[+t.dataset.gconj].conjunction=t.dataset.val;render();return;}
-  if(t.matches('[data-delcond]')){const[gi,fi]=t.dataset.delcond.split(':').map(Number);S.groups[gi].filters.splice(fi,1);render();return;}
-  if(t.matches('[data-delgroup]')){S.groups.splice(+t.dataset.delgroup,1);if(!S.groups.length)S.groups=[{conjunction:'and',filters:[]}];render();return;}
-  if(t.matches('[data-sort]')){const k=t.dataset.sort;const cur=S.sorts.find(s=>s.fieldKey===k);if(!cur)S.sorts=[{fieldKey:k,direction:'asc'}];else if(cur.direction==='asc')cur.direction='desc';else S.sorts=S.sorts.filter(s=>s.fieldKey!==k);S.page=0;render();return;}
+  if(t.id==='btnAdd'){S.adding=true;render();return;}
+  if(t.id==='addCancel'){S.adding=false;render();return;}
+  if(t.id==='addSave'){addRow();return;}
+  if(t.id==='addCond'||t.id==='addGroup'){if(t.id==='addGroup')S.groups.push({conjunction:'and',filters:[]});else S.groups[S.groups.length-1].filters.push({fieldKey:'purpose_l1',operator:'is',value:''});syncHash('push');render();return;}
+  if(t.matches('[data-conj]')){S.conjunction=t.dataset.conj;syncHash('push');render();return;}
+  if(t.matches('[data-gconj]')){S.groups[+t.dataset.gconj].conjunction=t.dataset.val;syncHash('push');render();return;}
+  if(t.matches('[data-delcond]')){const[gi,fi]=t.dataset.delcond.split(':').map(Number);S.groups[gi].filters.splice(fi,1);syncHash('push');render();return;}
+  if(t.matches('[data-delgroup]')){S.groups.splice(+t.dataset.delgroup,1);if(!S.groups.length)S.groups=[{conjunction:'and',filters:[]}];syncHash('push');render();return;}
+  if(t.matches('[data-sort]')){const k=t.dataset.sort;const cur=S.sorts.find(s=>s.fieldKey===k);if(!cur)S.sorts=[{fieldKey:k,direction:'asc'}];else if(cur.direction==='asc')cur.direction='desc';else S.sorts=S.sorts.filter(s=>s.fieldKey!==k);S.page=0;syncHash('push');render();return;}
   if(t.matches('[data-pg]')){S.page=Math.max(0,S.page+ +t.dataset.pg);render();return;}
-  if(t.id==='btnSaveView'){const n=prompt('视图名');if(n)saveAsView(n);render();return;}
+  if(t.id==='btnSaveView'){const n=prompt('视图名');if(n)saveAsView(n);syncHash('push');render();return;}
   if(t.id==='btnExportCsv'){exportCsv();return;}
   if(t.id==='btnExportKb'||t.id==='btnExportKb2'){exportKb();return;}
-  if(t.matches('[data-unpick]')){const tr=t.closest('.frow');const sel=tr.querySelector('[data-ve]');const k=sel.dataset.ve.split(':').map(Number);const f=S.groups[k[0]].filters[k[1]];f.values=(f.values||[]).filter(x=>x!==t.dataset.unpick);render();return;}
+  if(t.matches('[data-unpick]')){const tr=t.closest('.frow');const sel=tr.querySelector('[data-ve]');const k=sel.dataset.ve.split(':').map(Number);const f=S.groups[k[0]].filters[k[1]];f.values=(f.values||[]).filter(x=>x!==t.dataset.unpick);syncHash('push');render();return;}
   if(t.id==='bulkApply'){const v=$('#bulkSel').value;S.selected.forEach(id=>{const r=ROWS.find(x=>x._id===id);if(r){r.purpose_l1=v;r.needs_review=false;}});S.selected.clear();render();return;}
   if(t.id==='doExport'){exportCsv();return;}
   if(t.id==='saveTax'){const m={};document.querySelectorAll('[data-l2tax]').forEach(x=>{m[x.dataset.l2tax]=x.value.split(',').map(s=>s.trim()).filter(Boolean);});saveJSON('billkit_wb_tax_l2',m);alert('已保存到本机');return;}
@@ -626,29 +666,63 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{
   const t=e.target;
-  if(t.id==='groupSel'){S.groupBy=t.value;S.page=0;render();return;}
-  if(t.matches('[data-fk]')){const[gi,fi]=t.dataset.fk.split(':').map(Number);const f=S.groups[gi].filters[fi];f.fieldKey=t.value;const fld=FMAP[t.value];f.operator=opsFor(fld.type)[0][0];f.value='';f.values=[];render();return;}
-  if(t.matches('[data-op]')){const[gi,fi]=t.dataset.op.split(':').map(Number);const f=S.groups[gi].filters[fi];const old=f.operator;f.operator=t.value;if(MULTI_OPS[f.operator]&&!f.values)f.values=[f.value].filter(Boolean);render();return;}
-  if(t.matches('[data-val]')){const ve=t.closest('[data-ve]');const[gi,fi]=ve.dataset.ve.split(':').map(Number);S.groups[gi].filters[fi].value=t.value;render();return;}
-  if(t.matches('[data-val2]')){const ve=t.closest('[data-ve]');const[gi,fi]=ve.dataset.ve.split(':').map(Number);S.groups[gi].filters[fi].value2=t.value;return;}
-  if(t.matches('[data-pick]')){if(!t.value)return;const ve=t.closest('[data-ve]');const[gi,fi]=ve.dataset.ve.split(':').map(Number);const f=S.groups[gi].filters[fi];f.values=f.values||[];if(!f.values.includes(t.value))f.values.push(t.value);render();return;}
+  if(t.id==='groupSel'){S.groupBy=t.value;S.page=0;syncHash('push');render();return;}
+  if(t.matches('[data-fk]')){const[gi,fi]=t.dataset.fk.split(':').map(Number);const f=S.groups[gi].filters[fi];f.fieldKey=t.value;const fld=FMAP[t.value];f.operator=opsFor(fld.type)[0][0];f.value='';f.values=[];syncHash('push');render();return;}
+  if(t.matches('[data-op]')){const[gi,fi]=t.dataset.op.split(':').map(Number);const f=S.groups[gi].filters[fi];f.operator=t.value;if(MULTI_OPS[f.operator]&&!f.values)f.values=[f.value].filter(Boolean);syncHash('push');render();return;}
+  if(t.matches('[data-val]')){const ve=t.closest('[data-ve]');const[gi,fi]=ve.dataset.ve.split(':').map(Number);S.groups[gi].filters[fi].value=t.value;syncHash('push');render();return;}
+  if(t.matches('[data-val2]')){const ve=t.closest('[data-ve]');const[gi,fi]=ve.dataset.ve.split(':').map(Number);S.groups[gi].filters[fi].value2=t.value;syncHash('push');render();return;}
+  if(t.matches('[data-pick]')){if(!t.value)return;const ve=t.closest('[data-ve]');const[gi,fi]=ve.dataset.ve.split(':').map(Number);const f=S.groups[gi].filters[fi];f.values=f.values||[];if(!f.values.includes(t.value))f.values.push(t.value);syncHash('push');render();return;}
   if(t.matches('[data-col]')){if(t.checked)S.hidden.delete(t.dataset.col);else S.hidden.add(t.dataset.col);render();return;}
   if(t.matches('[data-row]')){const id=t.dataset.row;if(t.checked)S.selected.add(id);else S.selected.delete(id);render();return;}
   if(t.matches('[data-edit]')){const id=t.dataset.id;const r=ROWS.find(x=>x._id===id);if(r){r[t.dataset.edit]=t.value;if(t.dataset.edit==='purpose_l1')r.needs_review=false;}render();return;}
 });
 document.addEventListener('input',e=>{
   const t=e.target;
-  if(t.id==='search'){S.search=t.value;S.page=0;const p=uqParams();p.set('q',t.value);location.hash='#/'+S.route+'?'+p.toString();const rows=applyView();const tbl=$('.tablewrap');if(tbl)tbl.innerHTML=renderGrid(rows,visibleFields());const pg=$('.pager');if(pg)pg.innerHTML=pagerText(rows.length);return;}
+  if(t.id==='search'){S.search=t.value;S.page=0;syncHash('replace');const rows=applyView();const tbl=$('.tablewrap');if(tbl)tbl.innerHTML=renderGrid(rows,visibleFields());const pg=$('.pager');if(pg)pg.innerHTML=pagerText(rows.length);return;}
   if(t.matches('[data-edit="purpose_l2"]')){const r=ROWS.find(x=>x._id===t.dataset.id);if(r)r.purpose_l2=t.value;return;}
 });
-window.addEventListener('hashchange',()=>{S.page=0;render();});
+/* ---------- 地址栏为事实源（可分享 / 可后退 / 刷新不丢） ---------- */
+function buildTxnQuery(){
+  const p=new URLSearchParams();
+  if(S.viewId)p.set('view',S.viewId);
+  if(S.search)p.set('q',S.search);
+  if(S.conjunction&&S.conjunction!=='and')p.set('conj',S.conjunction);
+  if(S.groupBy)p.set('gb',S.groupBy);
+  if(S.sorts&&S.sorts.length)p.set('sorts',JSON.stringify(S.sorts));
+  const gf=S.groups.filter(g=>g.filters.length);
+  if(gf.length)p.set('f',JSON.stringify(gf));
+  return p.toString();
+}
+function syncHash(mode){
+  if(S.route!=='transactions')return;
+  const q=buildTxnQuery(); const h='#/transactions'+(q?'?'+q:'');
+  if(location.hash===h)return;
+  try{ if(mode==='push')history.pushState(null,'',h); else history.replaceState(null,'',h); }catch(e){ location.hash=h; }
+}
+function applyTxnQuery(){
+  const p=uqParams();
+  const vid=p.get('view');
+  const hasCond=p.get('f')||p.get('gb')||p.get('conj')||p.get('sorts');
+  S.search=p.get('q')||'';
+  if(hasCond){
+    S.viewId=vid||'all';
+    S.conjunction=p.get('conj')||'and';
+    S.groupBy=p.get('gb')||'';
+    try{S.sorts=p.get('sorts')?JSON.parse(p.get('sorts')):[];}catch(e){S.sorts=[];}
+    if(p.get('f')){try{const g=JSON.parse(p.get('f'));S.groups=(Array.isArray(g)&&g.length)?g:[{conjunction:'and',filters:[]}];}catch(e){S.groups=[{conjunction:'and',filters:[]}];}}
+    else S.groups=[{conjunction:'and',filters:[]}];
+  } else if(vid){
+    loadView(vid);
+  }
+}
+window.addEventListener('hashchange',()=>{S.page=0;if(uq()==='transactions')applyTxnQuery();render();});
+window.addEventListener('popstate',()=>{S.page=0;if(uq()==='transactions')applyTxnQuery();render();});
 
 /* ---------- 初始化 ---------- */
 (function(){
-  const p=uqParams();
-  if(p.get('view'))S.viewId=p.get('view');
-  if(p.get('q'))S.search=p.get('q');
-  loadView(S.viewId||'all');
+  S.viewId=uqParams().get('view')||'all';
+  if(uq()==='transactions')applyTxnQuery();
+  else loadView(S.viewId||'all');
   render();
 })();
 </script>
