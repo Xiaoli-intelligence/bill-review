@@ -21,6 +21,8 @@
 | 安装 / 运行 / 参与贡献 | [操作指南](04-guides/install.md) |
 | 项目实现记录 | [项目记录](05-project/README.md) |
 | 项目记忆（工作原则/产品原则/决策） | [记忆体系](06-memory/README.md) |
+| 个人版创业OS 信息架构与复刻方案 | [个人版创业OS IA](plans/personal-os-ia.md) |
+| 个人版创业OS 工作台 P0 落地 | [工作台 P0 记录](05-project/2026-11-20-personal-os-workbench.md) |
 | 下一步计划 | [路线图](plans/roadmap.md) |
 
 ## 信息结构

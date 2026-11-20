@@ -289,6 +289,29 @@ def test_make_review():
     assert os.path.getsize(out) > 1000
 
 
+def test_workbench_dataset():
+    from billkit import workbench
+    rows = core.classify_rows(core.read_csv(SAMPLE))
+    ds = workbench.build_dataset(rows)
+    assert ds['schema'] == 'billkit.workbench/1'
+    assert any(f['key'] == 'counterparty' and f.get('primary') for f in ds['fields'])
+    assert any(v['id'] == 'all' for v in ds['views'])
+    assert isinstance(ds['rows'][0]['needs_review'], bool)
+    assert ds['stats']['total'] == len(ds['rows'])
+    assert len(ds['taxonomy']) >= 10
+
+
+def test_make_workbench():
+    out = os.path.join(tempfile.mkdtemp(prefix='billkit_mkwb_'), 'w.html')
+    env = dict(os.environ, PYTHONPATH=SRC)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'make_workbench.py'),
+                        '--input', SAMPLE, '--out', out], capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stderr
+    html = open(out, encoding='utf-8').read()
+    assert 'window.__WORKBENCH__=' in html and 'purpose_l1' in html
+    assert os.path.getsize(out) > 1000
+
+
 def _row(cp, cat, typ, note='', amt='3.80', src='wechat'):
     return {'transaction_id': '', 'source': src, 'account': '', 'datetime': '2025-06-01 00:00:00',
             'amount': amt, 'type': typ, 'counterparty': cp, 'category': cat,
@@ -345,7 +368,7 @@ def main():
              test_knowledge_compounding, test_batch_idempotent_and_diff, test_incremental_filter,
              test_dedupe, test_export_targets, test_profile_targets, test_cli_exit_codes,
              test_icbc_adapter_csv, test_cmb_adapter_csv, test_excel_roundtrip, test_gbk_alipay,
-             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_education_false_positive, test_income_scholarship, test_campus_rules]
+             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_workbench_dataset, test_make_workbench, test_education_false_positive, test_income_scholarship, test_campus_rules]
     passed = 0
     for t in tests:
         t()

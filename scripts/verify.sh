@@ -15,4 +15,12 @@ from beancount import loader
 e, err, _ = loader.load_file(sys.argv[1])
 print('beancount errors:', len(err)); assert len(err) == 0
 PY
+echo "== workbench 生成 =="
+WB=$(mktemp -d); python3 scripts/make_workbench.py --input sample/ledger.sample.csv --out "$WB/workbench.html" >/dev/null
+python3 - "$WB/workbench.html" <<'PY'
+import sys
+h = open(sys.argv[1], encoding='utf-8').read()
+assert 'window.__WORKBENCH__=' in h and 'purpose_l1' in h and len(h) > 1000, 'workbench html invalid'
+print('workbench ok', len(h), 'bytes')
+PY
 echo "ALL GREEN"

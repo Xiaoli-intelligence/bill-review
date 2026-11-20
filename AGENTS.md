@@ -40,7 +40,8 @@
 | 关心 | 权威源 |
 | --- | --- |
 | 核心包（分类/适配器/导出/批次/知识库） | `src/billkit/`（入口 `cli.py`；兼容 shim `src/ai_classify.py`） |
-| 复核 / 看板界面 | `web/review.html` / `web/dashboard.html` |
+| 个人版创业OS 工作台（主入口） | 前端 `web/workbench.html`；生成器 `scripts/make_workbench.py`；数据契约 `src/billkit/workbench.py`；设计依据 `docs/plans/personal-os-ia.md` |
+| 复核 / 看板界面（轻量兼容视图） | `web/review.html` / `web/dashboard.html` |
 | 字段与导出契约 | `docs/03-reference/` |
 | 文档入口 | `docs/README.md` |
 | 项目记忆 | 本文件 → `docs/06-memory/`（公共）+ `.local/`（私有） |
