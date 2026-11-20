@@ -363,12 +363,23 @@ def test_campus_rules():
     assert k['purpose_l1'] == '生活服务' and k['purpose_l2'] == '校园卡工本费', k
 
 
+def test_own_account_transfer_neutral():
+    a = core.classify_rows([_row('某', '个人结汇', 'income', '', '1000000.00')], knowledge={})[0]
+    assert a['type'] == 'neutral' and a['purpose_l1'] == '转账还款' and a['needs_review'] == '0', a
+    b = core.classify_rows([_row('某', '理财', 'expense', '', '5000.00')], knowledge={})[0]
+    assert b['type'] == 'neutral' and b['purpose_l1'] == '投资理财', b
+    c = core.classify_rows([_row('某', '还款', 'expense', '', '800.00')], knowledge={})[0]
+    assert c['type'] == 'neutral' and c['purpose_l1'] == '转账还款', c
+    d = core.classify_rows([_row('某', '转账', 'expense', '', '100.00')], knowledge={})[0]
+    assert d['type'] == 'expense', d  # 人对人转账：保留在收支（不按自己账户互转处理）
+
+
 def main():
     tests = [test_sample_all, test_generic_adapter, test_wechat_adapter, test_alipay_adapter,
              test_knowledge_compounding, test_batch_idempotent_and_diff, test_incremental_filter,
              test_dedupe, test_export_targets, test_profile_targets, test_cli_exit_codes,
              test_icbc_adapter_csv, test_cmb_adapter_csv, test_excel_roundtrip, test_gbk_alipay,
-             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_workbench_dataset, test_make_workbench, test_education_false_positive, test_income_scholarship, test_campus_rules]
+             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_workbench_dataset, test_make_workbench, test_education_false_positive, test_income_scholarship, test_campus_rules, test_own_account_transfer_neutral]
     passed = 0
     for t in tests:
         t()
