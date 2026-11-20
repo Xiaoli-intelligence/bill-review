@@ -474,12 +474,65 @@ def test_merchant_dict_new_batch():
     assert merchant_lookup('红姐 扫二维码付款 收款方备注:二维码收款') == ('人情往来', '转账')
 
 
+def test_income_from_company_remittance():
+    # HR 代发工资：他行汇入 + 公司对手方 → 收入/工资
+    a = core.classify_rows([_row('北京双高志信人力资源有限公司', '他行汇入', 'income', amt='8524.08', src='icbc')], knowledge={})[0]
+    assert a['type'] == 'income' and a['purpose_l1'] == '收入' and a['purpose_l2'] == '工资', a
+    # 公司汇入：汇入汇款 + 公司对手方 → 收入/经营收入
+    b = core.classify_rows([_row('晓黎创意文化产业发展(北京)有 限公司 110963153910001', '汇入汇款', 'income', amt='30300.00', src='cmb')], knowledge={})[0]
+    assert b['type'] == 'income' and b['purpose_l1'] == '收入' and b['purpose_l2'] == '经营收入', b
+    # 个人汇入 → 中性（往来款），不臆测为收入
+    c = core.classify_rows([_row('周瑞涵', '他行汇入', 'income', amt='19200.00', src='icbc')], knowledge={})[0]
+    assert c['type'] == 'neutral' and c['purpose_l1'] == '转账还款', c
+    # 同名本人 → 中性（账户互转）
+    d = core.classify_rows([_row('邓湘雷 6222030200021297829', '汇入汇款', 'income', amt='20000.00', src='cmb')], knowledge={})[0]
+    assert d['type'] == 'neutral', d
+    # 支付平台入账 → 中性
+    e = core.classify_rows([_row('支付宝（中国）网络技术有限公司', '他行汇入', 'income', amt='10000.00', src='icbc')], knowledge={})[0]
+    assert e['type'] == 'neutral', e
+
+
+def test_cross_source_dedupe_icbc():
+    # 工行卡扣款的微信/支付宝消费，与钱包账单同额同日 → 丢工行、留钱包
+    rows = [
+        {'source': 'alipay', 'amount': '22999.00', 'datetime': '2026-05-06 10:00:00', 'type': 'expense'},
+        {'source': 'icbc', 'amount': '22999.00', 'datetime': '2026-05-06 10:00:05', 'type': 'expense'},
+        {'source': 'icbc', 'amount': '500.00', 'datetime': '2026-05-06 11:00:00', 'type': 'expense'},
+    ]
+    kept, dropped = core.cross_source_dedupe(rows)
+    assert dropped == 1 and len(kept) == 2, (dropped, len(kept))
+    assert not any(r['source'] == 'icbc' and r['amount'] == '22999.00' for r in kept)
+    assert any(r['source'] == 'icbc' and r['amount'] == '500.00' for r in kept)
+
+
+def test_repair_classification():
+    rows = [
+        # 历史上被错误强制成 neutral 的工资入账
+        {'source': 'icbc', 'category': '他行汇入', 'counterparty': '北京双高志信人力资源有限公司',
+         'type': 'neutral', 'purpose_l1': '转账还款', 'purpose_l2': '他行汇入', 'amount': '6000.00'},
+        # 个人汇入保持中性
+        {'source': 'icbc', 'category': '他行汇入', 'counterparty': '周瑞涵',
+         'type': 'neutral', 'purpose_l1': '转账还款', 'purpose_l2': '他行汇入', 'amount': '800.00'},
+        # 非汇入类不动
+        {'source': 'icbc', 'category': '个人购汇', 'counterparty': '邓湘雷',
+         'type': 'neutral', 'purpose_l1': '转账还款', 'purpose_l2': '购汇', 'amount': '600000.00'},
+    ]
+    out, changed = core.repair_classification(rows)
+    assert changed == 1, changed
+    assert out[0]['type'] == 'income' and out[0]['purpose_l2'] == '工资', out[0]
+    assert out[1]['type'] == 'neutral', out[1]
+    assert out[2]['type'] == 'neutral' and out[2]['purpose_l2'] == '购汇', out[2]
+    # 幂等
+    out2, changed2 = core.repair_classification(out)
+    assert changed2 == 0, changed2
+
+
 def main():
     tests = [test_sample_all, test_generic_adapter, test_wechat_adapter, test_alipay_adapter,
              test_knowledge_compounding, test_batch_idempotent_and_diff, test_incremental_filter,
              test_dedupe, test_export_targets, test_profile_targets, test_cli_exit_codes,
              test_icbc_adapter_csv, test_cmb_adapter_csv, test_excel_roundtrip, test_gbk_alipay,
-             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_workbench_dataset, test_make_workbench, test_education_false_positive, test_income_scholarship, test_campus_rules, test_own_account_transfer_neutral, test_webuild, test_server_health, test_flyway_migrations, test_merchant_dict_rules, test_cross_source_dedupe, test_merchant_dict_new_batch]
+             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_workbench_dataset, test_make_workbench, test_education_false_positive, test_income_scholarship, test_campus_rules, test_own_account_transfer_neutral, test_webuild, test_server_health, test_flyway_migrations, test_merchant_dict_rules, test_cross_source_dedupe, test_merchant_dict_new_batch, test_income_from_company_remittance, test_cross_source_dedupe_icbc, test_repair_classification]
     passed = 0
     for t in tests:
         t()

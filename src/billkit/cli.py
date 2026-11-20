@@ -85,7 +85,13 @@ def build_parser():
     ai = sub.add_parser('ai', help='AI 预分类，降低人工复核率')
     classify_ai.add_arguments(ai)
 
-    lr = sub.add_parser('learn', help='把复核结果沉淀进商户知识库')    lr.add_argument('--from', dest='src', required=True, help='复核后的 classified CSV（如 classified_corrected.csv）')
+    rp = sub.add_parser('repair', help='修复历史数据的收入/中性误判并做跨源去重')
+    rp.add_argument('--classified', required=True)
+    rp.add_argument('--out', required=True)
+    rp.add_argument('--json', action='store_true')
+
+    lr = sub.add_parser('learn', help='把复核结果沉淀进商户知识库')
+    lr.add_argument('--from', dest='src', required=True, help='复核后的 classified CSV（如 classified_corrected.csv）')
     lr.add_argument('--knowledge', required=True, help='知识库 json 路径（不存在则创建）')
     lr.add_argument('--json', action='store_true')
 
@@ -182,6 +188,20 @@ def dispatch(ns):
             print(json.dumps(summary, ensure_ascii=False, indent=2))
         else:
             print(json.dumps(summary, ensure_ascii=False))
+        return 0
+    if ns.cmd == 'repair':
+        rows = read_csv(ns.classified)
+        rows, fixed = repair_classification(rows)
+        rows, dup = dedupe_rows(rows)
+        rows, cross = cross_source_dedupe(rows)
+        os.makedirs(ns.out, exist_ok=True)
+        p = write_classified(rows, ns.out)
+        st = compute_stats(rows)
+        obj = {'_json': ns.json, 'ok': True, 'repaired': fixed,
+               'dedupe_removed': dup + cross, 'rows': len(rows), 'stats': st, 'classified': p}
+        _emit_json_or_human(obj, ['修复收入判定: %d 条' % fixed,
+                                  '去重移除: %d 条' % (dup + cross),
+                                  '已分类: %d 条  输出: %s' % (len(rows), p)])
         return 0
     if ns.cmd == 'learn':
         rows = read_csv(ns.src)
