@@ -355,12 +355,12 @@ function navActive(route){return String(route||'').indexOf('reports')===0?'repor
 function ensureEnhanceStyle(){
   if(document.getElementById('wb-enhance'))return;
   const s=document.createElement('style');s.id='wb-enhance';
-  s.textContent='tr[data-r]:hover:not(.sel){background:#1a1f2b}td.primary-cell{font-weight:600;color:var(--fg)}';
+  s.textContent='tr[data-r]:hover:not(.sel){background:var(--accent-soft)}tr[data-r]:hover td{color:var(--fg)}td.primary-cell{font-weight:600}';
   document.head.appendChild(s);
 }
 
 /* ---------- 状态 ---------- */
-const S = { route:'dashboard', viewId:'all', groups:[{conjunction:'and',filters:[]}], conjunction:'and', search:'', sorts:[], groupBy:'', hidden:new Set(), selected:new Set(), page:0, pageSize:60, panel:false, adding:false };
+const S = { route:'dashboard', viewId:'all', groups:[{conjunction:'and',filters:[{fieldKey:'purpose_l1',operator:'is',value:''}]}], conjunction:'and', search:'', sorts:[], groupBy:'', hidden:new Set(), selected:new Set(), page:0, pageSize:60, panel:true, adding:false };
 
 /* ---------- 工具 ---------- */
 const $=s=>document.querySelector(s);
@@ -436,8 +436,15 @@ function matchFilter(row,f){
   }
   return true;
 }
+function isActiveFilter(f){
+  if(!f)return false;
+  if(NO_VALUE[f.operator])return true;
+  if(f.values&&f.values.length)return true;
+  var v=f.value, v2=f.value2;
+  return (v!==undefined&&v!==''&&v!=null)||(v2!==undefined&&v2!==''&&v2!=null);
+}
 function evalFilters(row){
-  const groups=S.groups.filter(g=>g.filters.length);
+  const groups=S.groups.map(g=>({conjunction:g.conjunction,filters:g.filters.filter(isActiveFilter)})).filter(g=>g.filters.length);
   if(!groups.length)return true;
   const gRes=groups.map(g=>g.conjunction==='or'? g.filters.some(f=>matchFilter(row,f)) : g.filters.every(f=>matchFilter(row,f)));
   return S.conjunction==='or'? gRes.some(Boolean) : gRes.every(Boolean);
@@ -456,7 +463,7 @@ function loadView(id){
   S.viewId=id;
   const v=allViews().find(x=>x.id===id)||(WB.views||[])[0];
   if(!v)return;
-  S.groups=JSON.parse(JSON.stringify(v.filters&&v.filters.length?[{conjunction:v.conjunction||'and',filters:v.filters}]:[{conjunction:'and',filters:[]}]));
+  S.groups=JSON.parse(JSON.stringify(v.filters&&v.filters.length?[{conjunction:v.conjunction||'and',filters:v.filters}]:[{conjunction:'and',filters:[{fieldKey:'purpose_l1',operator:'is',value:''}]}]));
   S.conjunction=v.conjunction||'and';
   S.sorts=JSON.parse(JSON.stringify(v.sorts||[]));
   S.groupBy=(v.groupings&&v.groupings[0]&&v.groupings[0].fieldKey)||'';
@@ -637,7 +644,7 @@ function renderValueEditor(fld,f){
       const avail=opts.filter(o=>!vals.includes(o.value));
       return `<span class="tags">${chips}<select data-pick><option value="">+ 选择</option>${avail.map(o=>`<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</select></span>`;
     }
-    return `<select data-val>${opts.map(o=>`<option value="${esc(o.value)}" ${f.value===o.value?'selected':''}>${esc(o.label)}</option>`).join('')}</select>`;
+    return `<select data-val><option value="">— 选值 —</option>${opts.map(o=>`<option value="${esc(o.value)}" ${f.value===o.value?'selected':''}>${esc(o.label)}</option>`).join('')}</select>`;
   }
   if(fld.type==='date'){
     if(f.operator==='between')return `<input type="date" data-val value="${esc(f.value||'')}"> <input type="date" data-val2 value="${esc(f.value2||'')}">`;
@@ -1031,7 +1038,7 @@ document.addEventListener('click',e=>{
   if(t.matches('[data-conj]')){S.conjunction=t.dataset.conj;syncHash('push');render();return;}
   if(t.matches('[data-gconj]')){S.groups[+t.dataset.gconj].conjunction=t.dataset.val;syncHash('push');render();return;}
   if(t.matches('[data-delcond]')){const[gi,fi]=t.dataset.delcond.split(':').map(Number);S.groups[gi].filters.splice(fi,1);syncHash('push');render();return;}
-  if(t.matches('[data-delgroup]')){S.groups.splice(+t.dataset.delgroup,1);if(!S.groups.length)S.groups=[{conjunction:'and',filters:[]}];syncHash('push');render();return;}
+  if(t.matches('[data-delgroup]')){S.groups.splice(+t.dataset.delgroup,1);if(!S.groups.length)S.groups=[{conjunction:'and',filters:[{fieldKey:'purpose_l1',operator:'is',value:''}]}];syncHash('push');render();return;}
   if(t.matches('[data-sort]')){const k=t.dataset.sort;const cur=S.sorts.find(s=>s.fieldKey===k);if(!cur)S.sorts=[{fieldKey:k,direction:'asc'}];else if(cur.direction==='asc')cur.direction='desc';else S.sorts=S.sorts.filter(s=>s.fieldKey!==k);S.page=0;syncHash('push');render();return;}
   if(t.matches('[data-pg]')){S.page=Math.max(0,S.page+ +t.dataset.pg);render();return;}
   if(t.id==='btnSaveView'){const n=prompt('视图名');if(n)saveAsView(n);syncHash('push');render();return;}
@@ -1098,7 +1105,7 @@ function buildTxnQuery(){
   if(S.conjunction&&S.conjunction!=='and')p.set('conj',S.conjunction);
   if(S.groupBy)p.set('gb',S.groupBy);
   if(S.sorts&&S.sorts.length)p.set('sorts',JSON.stringify(S.sorts));
-  const gf=S.groups.filter(g=>g.filters.length);
+  const gf=S.groups.map(g=>({conjunction:g.conjunction,filters:g.filters.filter(isActiveFilter)})).filter(g=>g.filters.length);
   if(gf.length)p.set('f',JSON.stringify(gf));
   return p.toString();
 }
@@ -1118,8 +1125,8 @@ function applyTxnQuery(){
     S.conjunction=p.get('conj')||'and';
     S.groupBy=p.get('gb')||'';
     try{S.sorts=p.get('sorts')?JSON.parse(p.get('sorts')):[];}catch(e){S.sorts=[];}
-    if(p.get('f')){try{const g=JSON.parse(p.get('f'));S.groups=(Array.isArray(g)&&g.length)?g:[{conjunction:'and',filters:[]}];}catch(e){S.groups=[{conjunction:'and',filters:[]}];}}
-    else S.groups=[{conjunction:'and',filters:[]}];
+    if(p.get('f')){try{const g=JSON.parse(p.get('f'));S.groups=(Array.isArray(g)&&g.length)?g:[{conjunction:'and',filters:[]}];}catch(e){S.groups=[{conjunction:'and',filters:[{fieldKey:'purpose_l1',operator:'is',value:''}]}];}}
+    else S.groups=[{conjunction:'and',filters:[{fieldKey:'purpose_l1',operator:'is',value:''}]}];
   } else if(vid){
     loadView(vid);
   }
