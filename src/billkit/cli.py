@@ -89,6 +89,20 @@ def build_parser():
     lr.add_argument('--knowledge', required=True, help='知识库 json 路径（不存在则创建）')
     lr.add_argument('--json', action='store_true')
 
+    mg = sub.add_parser('migrate', help='用 Flyway 执行数据库迁移')
+    mg.add_argument('--db', default=None, help='SQLite 路径（默认 build/billkit.db）')
+    mg.add_argument('--locations', default=None, help='迁移目录（默认 migrations/）')
+
+    sv = sub.add_parser('serve', help='启动本地前后端服务（HTTP API + 页面）')
+    sv.add_argument('--input', nargs='+', default=None, help='原始账单文件（可多个，导入到库）')
+    sv.add_argument('--classified', default=None, help='已有 classified.csv（导入到库）')
+    sv.add_argument('--db', default=None, help='SQLite 路径（默认 build/billkit.db）')
+    sv.add_argument('--host', default='127.0.0.1')
+    sv.add_argument('--port', type=int, default=8787)
+    sv.add_argument('--knowledge', default=None)
+    sv.add_argument('--batch', default=None)
+    sv.add_argument('--open', action='store_true')
+
     df = sub.add_parser('diff', help='对比两个批次清单')
     df.add_argument('a', help='batch.json A')
     df.add_argument('b', help='batch.json B')
@@ -175,6 +189,16 @@ def dispatch(ns):
         obj = {'_json': ns.json, 'ok': True, 'merchants': len(merged), 'knowledge': ns.knowledge}
         _emit_json_or_human(obj, ['知识库商户数: %d' % len(merged), '写入: ' + ns.knowledge])
         return 0
+    if ns.cmd == 'migrate':
+        from .server import migrate as migmod
+        db = ns.db or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'build', 'billkit.db')
+        out = migmod.migrate(db, locations=ns.locations)
+        print(out.strip().splitlines()[-1] if out.strip() else 'migrate done')
+        return 0
+    if ns.cmd == 'serve':
+        from .server.app import run as serve_run
+        return serve_run(inputs=ns.input, classified=ns.classified, db=ns.db, host=ns.host,
+                         port=ns.port, knowledge=ns.knowledge, batch=ns.batch, open_browser=ns.open)
     if ns.cmd == 'diff':
         obj = batchmod.diff_manifests(batchmod.read_manifest(ns.a), batchmod.read_manifest(ns.b))
         obj['_json'] = ns.json

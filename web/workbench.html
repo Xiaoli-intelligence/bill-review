@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>billkit · 个人版创业OS</title>
 <style>
+
   :root{--bg:#0f1115;--panel:#171a21;--panel2:#1c212b;--line:#262b36;--line2:#313846;--fg:#e6e9ef;--dim:#8b93a7;--dim2:#6b7488;--accent:#4f8cff;--accent-soft:rgba(79,140,255,.14);--ok:#37c98b;--warn:#f5a524;--pink:#ff6b9a;--exp:#ff7a7a;--inc:#37c98b;--neu:#8b93a7;--radius:8px;}
   *{box-sizing:border-box}
   html,body{height:100%}
@@ -96,6 +97,7 @@
   .form .row{display:flex;gap:10px}.form .row>*{flex:1}
   .pager{display:flex;align-items:center;gap:10px;padding:8px 2px;color:var(--dim);font-size:12px}
   .kbd{font:11px ui-monospace,monospace;background:#22283a;padding:1px 5px;border-radius:4px;color:var(--dim)}
+
 </style>
 </head>
 <body>
@@ -110,8 +112,9 @@
     <div class="content" id="view"></div>
   </section>
 </div>
-<script>window.__WORKBENCH__=null;/*__EMBED__*/</script>
+<script>window.__WORKBENCH__=null;window.__BUDGET__=null;</script>
 <script>
+
 "use strict";
 /* ---------- 数据 ---------- */
 const DEMO = {
@@ -155,6 +158,8 @@ const S = { route:'dashboard', viewId:'all', groups:[{conjunction:'and',filters:
 
 /* ---------- 工具 ---------- */
 const $=s=>document.querySelector(s);
+/* ---------- 后端 API（有后端时持久化，纯离线文件时静默跳过） ---------- */
+async function apiPost(path,body){try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});return r.ok?await r.json().catch(()=>({})):{ok:false};}catch(e){return {ok:false,offline:true};}}
 function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 function fmt(n){return '¥'+(Number(n)||0).toLocaleString('zh-CN',{maximumFractionDigits:2});}
 function fmt0(n){return '¥'+(Number(n)||0).toLocaleString('zh-CN',{maximumFractionDigits:0});}
@@ -506,7 +511,7 @@ function addRow(){
   const row={_id:'m_'+Date.now(),counterparty:cp||'（手动）',datetime:dt,amount:amt.toFixed(2),type:g('af_type')||'expense',
     purpose_l1:l1,purpose_l2:g('af_l2')||'',confidence:'1',classify_by:'manual',needs_review:false,
     source:g('af_source')||'other',account:g('af_account')||'',note:g('af_note')||''};
-  ROWS.unshift(row); S.adding=false; S.page=0; render();
+  ROWS.unshift(row); S.adding=false; S.page=0; render(); apiPost('/api/rows',row);
 }
 
 /* ---------- 新建导入（向导） ---------- */
@@ -642,7 +647,7 @@ function line(arr){if(!arr.length)return '<div class="hint">无数据</div>';con
 
 /* ---------- 报表：更多看板 ---------- */
 let LEDGER_MONTH=null;
-let BUDGET=0; try{BUDGET=parseFloat(localStorage.getItem('billkit_budget')||'0')||0;}catch(e){BUDGET=0;}
+let BUDGET=(window.__BUDGET__!=null&&!isNaN(+window.__BUDGET__))?(+window.__BUDGET__):0; try{if(!BUDGET)BUDGET=parseFloat(localStorage.getItem('billkit_budget')||'0')||0;}catch(e){}
 function _pct(v,t){return t?((v/t)*100).toFixed(1)+'%':'0%';}
 function _thead(cols){return '<thead><tr>'+cols.map(c=>`<th>${c}</th>`).join('')+'</tr></thead>';}
 function lineSigned(arr){if(!arr.length)return '<div class="hint">无数据</div>';const W=960,H=240,pl=56,pb=28,pt=12,pr=12;const vals=arr.map(a=>a[1]);const mx=Math.max(1,...vals),mn=Math.min(0,...vals),rng=mx-mn||1;const sx=i=>pl+(W-pl-pr)*(arr.length>1?i/(arr.length-1):0);const sy=v=>pt+(H-pt-pb)*(1-(v-mn)/rng);const zero=sy(0);const path=arr.map(([,v],i)=>(i?'L':'M')+sx(i).toFixed(1)+' '+sy(v).toFixed(1)+' ').join('');let xl='';arr.forEach(([m],i)=>{if(arr.length<=14||i%Math.ceil(arr.length/14)===0)xl+=`<text x="${sx(i).toFixed(1)}" y="${H-8}" font-size="10" fill="#8b93a7" text-anchor="middle">${m.slice(2)}</text>`;});return `<svg viewBox="0 0 ${W} ${H}"><line x1="${pl}" y1="${zero}" x2="${W-pr}" y2="${zero}" stroke="#3a4152"/><path d="${path}" fill="none" stroke="#4f8cff" stroke-width="2"/>${xl}</svg>`;}
@@ -719,7 +724,7 @@ function viewBudget(){
     </div>
     <div class="box"><h2>各板块月均支出与占比</h2><div class="tablewrap"><table>${_thead(['板块','月均支出','占支出比'])}<tbody>${rowsL1}</tbody></table></div></div>`;
 }
-window.__setBudget=function(v){BUDGET=parseFloat(v)||0;try{localStorage.setItem('billkit_budget',String(BUDGET));}catch(e){};viewBudget();};
+window.__setBudget=function(v){BUDGET=parseFloat(v)||0;try{localStorage.setItem('billkit_budget',String(BUDGET));}catch(e){};apiPost('/api/budget',{value:BUDGET});viewBudget();};
 
 function viewLedger(){
   const rows=ROWS.slice().sort((a,b)=>(a.datetime||'')<(b.datetime||'')?-1:1);
@@ -822,12 +827,12 @@ document.addEventListener('change',e=>{
   if(t.matches('[data-pick]')){if(!t.value)return;const ve=t.closest('[data-ve]');const[gi,fi]=ve.dataset.ve.split(':').map(Number);const f=S.groups[gi].filters[fi];f.values=f.values||[];if(!f.values.includes(t.value))f.values.push(t.value);syncHash('push');render();return;}
   if(t.matches('[data-col]')){if(t.checked)S.hidden.delete(t.dataset.col);else S.hidden.add(t.dataset.col);render();return;}
   if(t.matches('[data-row]')){const id=t.dataset.row;if(t.checked)S.selected.add(id);else S.selected.delete(id);render();return;}
-  if(t.matches('[data-edit]')){const id=t.dataset.id;const r=ROWS.find(x=>x._id===id);if(r){r[t.dataset.edit]=t.value;if(t.dataset.edit==='purpose_l1')r.needs_review=false;}render();return;}
+  if(t.matches('[data-edit]')){const id=t.dataset.id;const r=ROWS.find(x=>x._id===id);if(r){r[t.dataset.edit]=t.value;const patch={};patch[t.dataset.edit]=t.value;if(t.dataset.edit==='purpose_l1'){r.needs_review=false;patch.needs_review=false;}apiPost('/api/rows/'+encodeURIComponent(id),patch);}render();return;}
 });
 document.addEventListener('input',e=>{
   const t=e.target;
   if(t.id==='search'){S.search=t.value;S.page=0;syncHash('replace');const rows=applyView();const tbl=$('.tablewrap');if(tbl)tbl.innerHTML=renderGrid(rows,visibleFields());const pg=$('.pager');if(pg)pg.innerHTML=pagerText(rows.length);return;}
-  if(t.matches('[data-edit="purpose_l2"]')){const r=ROWS.find(x=>x._id===t.dataset.id);if(r)r.purpose_l2=t.value;return;}
+  if(t.matches('[data-edit="purpose_l2"]')){const r=ROWS.find(x=>x._id===t.dataset.id);if(r){r.purpose_l2=t.value;apiPost('/api/rows/'+encodeURIComponent(t.dataset.id),{purpose_l2:t.value});}return;}
 });
 /* ---------- 地址栏为事实源（可分享 / 可后退 / 刷新不丢） ---------- */
 function buildTxnQuery(){
@@ -936,6 +941,7 @@ async function bootAuth(){
 (function(){
   if(PROD_HOST){ bootAuth(); } else { startApp(); }
 })();
+
 </script>
 </body>
 </html>

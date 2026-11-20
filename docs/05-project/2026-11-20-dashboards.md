@@ -10,6 +10,12 @@
 - **人对人转账 / 群收款算收支**（归人情往来），**只有自己名下账户之间**的提现/互转/还款/理财申赎/外汇才记中性、不计收支。
 - 并入新出的 2022–2023 微信账单后：去重 8640 笔、2022-06-10 ~ 2026-06-03、1455 天；收入 ¥472,598、支出 ¥586,873、中性/转账 ¥3,252,022。
 
+## 产品化：前后端 + Flyway
+- 后端 `src/billkit/server/`（`http.server` + SQLite）：服务端渲染首页、`/src` 静态、REST API（bootstrap/health/budget/rows/export）；改动持久化到 `build/billkit.db`。
+- 前端拆成源码：`web/workbench.template.html` + `web/src/css/workbench.css` + `web/src/js/app.js`，`src/billkit/webuild.py` 装配；离线单文件与在线服务共用同一套源码。
+- 数据库迁移改用 **Flyway**：`migrations/V1__init.sql` + `flyway.conf`，`billkit migrate` 执行，历史写 `flyway_schema_history`；后端启动先迁移。
+- 验收：`verify.sh` 全绿，含 `test_webuild`/`test_server_health`/`test_flyway_migrations`。
+
 ## 验收
 - `bash scripts/verify.sh` 全绿（27 项单测）；`make_workbench.py --input ... --open` 本地单文件离线可开。
 

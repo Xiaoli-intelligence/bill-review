@@ -1,7 +1,7 @@
 # 仪表盘清单与排版方案
 
 > 状态：Active · 最后核验：2026-11-20
-> 实现：`web/workbench.html`（左栏「报表」9 张看板 + 「交易」明细账本）；生成：`scripts/make_workbench.py`
+> 实现：前端源码 `web/workbench.template.html` + `web/src/`；后端 `src/billkit/server/`；生成/服务见 `docs/01-architecture/web-stack.md`
 
 ## 一、看板全景（全部已上线）
 
@@ -36,7 +36,7 @@
 
 ## 四、扩展方式
 
-- 新面板 = `web/workbench.html` 加一个 `view*` 函数 + `NAV` 一项 + `dispatch` 映射；纯前端、零依赖、数据内嵌。
+- 新面板 = `web/src/js/app.js` 加一个 `view*` 函数 + `NAV` 一项 + `dispatch` 映射；`web/workbench.html` 由 `scripts/build_web.py` 重新装配。
 - 生成：`python3 scripts/make_workbench.py --input 账单... --out build/workbench.html --open`。
 
 ## 五、状态

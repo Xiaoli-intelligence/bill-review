@@ -13,7 +13,7 @@ import argparse, json, os, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'src'))
 
-from billkit import adapters, core, workbench  # noqa: E402
+from billkit import adapters, core, workbench, webuild  # noqa: E402
 from billkit import __version__  # noqa: E402
 from billkit.knowledge import load_knowledge  # noqa: E402
 from billkit import batch as batchmod  # noqa: E402
@@ -31,9 +31,7 @@ def _classify_inputs(inputs, knowledge):
 
 
 def build_html(dataset, template_path, out_path):
-    template = open(template_path, encoding='utf-8').read()
-    embed = 'window.__WORKBENCH__=' + json.dumps(dataset, ensure_ascii=False) + ';'
-    html = template.replace('/*__EMBED__*/', embed)
+    html = webuild.assemble_embedded(dataset)
     os.makedirs(os.path.dirname(os.path.abspath(out_path)) or '.', exist_ok=True)
     with open(out_path, 'w', encoding='utf-8') as f:
         f.write(html)
@@ -67,7 +65,7 @@ def main():
         manifest = batchmod.read_manifest(ns.batch)
 
     dataset = workbench.build_dataset(rows, batch=manifest, sources=list(sources.keys()))
-    build_html(dataset, os.path.join(ROOT, 'web', 'workbench.html'), ns.out)
+    build_html(dataset, None, ns.out)
 
     st = dataset['stats']
     print(json.dumps({

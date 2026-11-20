@@ -11,6 +11,8 @@
 | 了解系统设计与信息架构 | [架构总览](01-architecture/README.md) |
 | 批处理流水线与插件点 | [流水线架构](01-architecture/pipeline.md) |
 | 信息架构与命名/分层规范 | [信息架构规范](01-architecture/information-architecture.md) |
+| 前后端架构与 API | [前后端架构](01-architecture/web-stack.md) |
+| 数据库迁移（Flyway） | [数据库迁移](01-architecture/database-migrations.md) |
 | 分类算法怎么工作 | [分类设计](01-architecture/classification.md) |
 | AI 预分类（本地模型） | [AI 预分类](01-architecture/ai-classification.md) |
 | 分类→复核→导出怎么走 | [复核闭环](02-workflow/review-loop.md) |

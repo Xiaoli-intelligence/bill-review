@@ -376,12 +376,75 @@ def test_own_account_transfer_neutral():
     assert e['type'] == 'expense' and e['purpose_l1'] == '人情往来', e
 
 
+def test_webuild():
+    from billkit import workbench, webuild
+    _src, rows = adapters.load_file(SAMPLE)
+    rows = core.classify_rows(rows)
+    ds = workbench.build_dataset(rows)
+    html = webuild.assemble_embedded(ds)
+    assert '<style>' in html and 'viewReportsShare' in html and 'window.__WORKBENCH__=' in html
+    assert '<!--__STYLE__-->' not in html and '<!--__SCRIPT__-->' not in html and '<!--__DATA__-->' not in html
+    assert 'viewLedger' in html
+
+
+def test_server_health():
+    import json, threading, tempfile, urllib.request, urllib.parse
+    from http.server import ThreadingHTTPServer
+    from billkit import workbench
+    from billkit.server import app as sapp, store as sstore
+    db = os.path.join(tempfile.mkdtemp(prefix='billkit_db_'), 'b.db')
+    _src, rows = adapters.load_file(SAMPLE)
+    rows = core.classify_rows(rows)
+    sstore.ingest(db, workbench.build_dataset(rows))
+    sapp.Handler.DB = db
+    httpd = ThreadingHTTPServer(('127.0.0.1', 0), sapp.Handler)
+    port = httpd.server_address[1]
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = 'http://127.0.0.1:%d' % port
+    try:
+        j = json.load(urllib.request.urlopen(base + '/api/health', timeout=5))
+        assert j['ok'] and j['rows'] > 0, j
+        b = json.load(urllib.request.urlopen(base + '/api/bootstrap', timeout=5))
+        assert b['rows'], b
+        req = urllib.request.Request(base + '/api/budget', data=b'{"value":5000}',
+                                     headers={'Content-Type': 'application/json'}, method='POST')
+        urllib.request.urlopen(req, timeout=5)
+        assert json.load(urllib.request.urlopen(base + '/api/budget', timeout=5))['value'] == 5000
+        rid = b['rows'][0]['_id']
+        req = urllib.request.Request(base + '/api/rows/' + urllib.parse.quote(rid),
+                                     data=json.dumps({'purpose_l2': '测试X'}).encode(),
+                                     headers={'Content-Type': 'application/json'}, method='POST')
+        resp = json.load(urllib.request.urlopen(req, timeout=5))
+        assert resp['ok'] and resp['row']['purpose_l2'] == '测试X', resp
+        h = urllib.request.urlopen(base + '/', timeout=5).read().decode('utf-8')
+        assert 'workbench.css' in h and '__WORKBENCH__=' in h
+    finally:
+        httpd.shutdown()
+
+
+def test_flyway_migrations():
+    import tempfile, sqlite3
+    from billkit.server import migrate
+    db = os.path.join(tempfile.mkdtemp(prefix='billkit_mig_'), 'm.db')
+    migrate.migrate(db)
+    con = sqlite3.connect(db)
+    tabs = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {'rows', 'kv', 'flyway_schema_history'} <= tabs, tabs
+    hist = list(con.execute("SELECT version, success FROM flyway_schema_history WHERE version='1'"))
+    assert hist and hist[0][1] == 1, hist
+    con.close()
+    migrate.migrate(db)  # 幂等：重复执行不报错
+    con = sqlite3.connect(db)
+    assert len(list(con.execute("SELECT 1 FROM flyway_schema_history WHERE version='1'"))) == 1
+    con.close()
+
+
 def main():
     tests = [test_sample_all, test_generic_adapter, test_wechat_adapter, test_alipay_adapter,
              test_knowledge_compounding, test_batch_idempotent_and_diff, test_incremental_filter,
              test_dedupe, test_export_targets, test_profile_targets, test_cli_exit_codes,
              test_icbc_adapter_csv, test_cmb_adapter_csv, test_excel_roundtrip, test_gbk_alipay,
-             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_workbench_dataset, test_make_workbench, test_education_false_positive, test_income_scholarship, test_campus_rules, test_own_account_transfer_neutral]
+             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_workbench_dataset, test_make_workbench, test_education_false_positive, test_income_scholarship, test_campus_rules, test_own_account_transfer_neutral, test_webuild, test_server_health, test_flyway_migrations]
     passed = 0
     for t in tests:
         t()

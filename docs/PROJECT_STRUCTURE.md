@@ -29,7 +29,9 @@ bill-review/
 | 分类/导出逻辑 | `src/billkit/`（core / exporters） | CLI、web 复核 |
 | 来源适配 / 批次 / 知识库 | `src/billkit/adapters` · `batch.py` · `knowledge.py` | CLI |
 | 复核/看板界面 | `web/` | 本地浏览器打开 |
-| 个人版创业OS 工作台 | `web/workbench.html` + `scripts/make_workbench.py` + `src/billkit/workbench.py` | 本地浏览器打开（离线） |
+| 后端服务（API+SQLite） | `src/billkit/server/`（app/store/migrate） | `billkit serve --input ... --port 8787` |
+| 前端源码（工作台） | `web/workbench.template.html` + `web/src/`（css/js）+ `src/billkit/webuild.py` | 构建到 `build/workbench.html` 或在线服务 |
+| 数据库迁移 | `migrations/` + `flyway.conf` | `billkit migrate --db build/billkit.db` |
 | 字段与导出契约 | `docs/03-reference/` | 开发与贡献者 |
 | 项目记忆 | `AGENTS.md` + `docs/06-memory/` | 所有 AI 会话与维护者 |
 | 真实账单 | `data/`（本地） | 不上传、不入库 |

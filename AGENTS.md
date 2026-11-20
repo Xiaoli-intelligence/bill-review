@@ -40,13 +40,17 @@
 | 关心 | 权威源 |
 | --- | --- |
 | 核心包（分类/适配器/导出/批次/知识库） | `src/billkit/`（入口 `cli.py`；兼容 shim `src/ai_classify.py`） |
-| 个人版创业OS 工作台（主入口） | 前端 `web/workbench.html`；生成器 `scripts/make_workbench.py`；数据契约 `src/billkit/workbench.py`；设计依据 `docs/plans/personal-os-ia.md` |
+| 后端服务（HTTP API + 持久化） | `src/billkit/server/`（`app.py` 路由 / `store.py` SQLite / `migrate.py` Flyway）；启动 `billkit serve` |
+| 前端源码（工作台） | `web/workbench.template.html` + `web/src/css/workbench.css` + `web/src/js/app.js`；装配 `src/billkit/webuild.py`；产物 `web/workbench.html`/`build/workbench.html` |
+| 数据库迁移 | `migrations/V*__*.sql` + `flyway.conf`；命令 `billkit migrate`；见 `docs/01-architecture/database-migrations.md` |
 | 复核 / 看板界面（轻量兼容视图） | `web/review.html` / `web/dashboard.html` |
 | 字段与导出契约 | `docs/03-reference/` |
 | 文档入口 | `docs/README.md` |
 | 项目记忆 | 本文件 → `docs/06-memory/`（公共）+ `.local/`（私有） |
 
-> 运行：`pip install -e .` 后用 `billkit`；或 `PYTHONPATH=src python3 -m billkit`。自检 `bash scripts/verify.sh`。
+> 运行：`pip install -e .` 后用 `billkit`；或 `PYTHONPATH=src python3 -m billkit`。
+> 全栈：`billkit migrate --db build/billkit.db` 后 `billkit serve --input 账单... --port 8787 --open`。
+> 自检 `bash scripts/verify.sh`。
 
 ## 4. 记忆体系与维护
 
