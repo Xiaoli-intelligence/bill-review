@@ -85,7 +85,7 @@ def main():
 
     rows, _ids = load_rows(ns.db)
     print(f"读入 {len(rows)} 行：{ns.db}")
-    print("== 修复前 =="); report('原', rows)
+    print("== 修复前 =="); bi, be = report('原', rows)
 
     rows, fixed = core.repair_classification(rows)
     print(f"\n① 收入重判（他行汇入/汇入汇款 → 按对手方）：{fixed} 条改为收入")
@@ -100,10 +100,11 @@ def main():
     print(f"\n② 跨源去重（工行+招行 vs 微信/支付宝，同额同日）：内部去重 {dup} 条，跨源 {cross} 条")
 
     print("\n== 修复后 =="); inc2, exp2 = report('修', rows)
-    print(f"\n净流出变化：{totals(load_rows(ns.db)[0])[0]-totals(load_rows(ns.db)[0])[1]:+,.2f} → {inc2-exp2:+,.2f}")
+    print(f"\n净流出：{bi-be:+,.2f} → {inc2-exp2:+,.2f}（跨约 4.5 年）")
 
     os.makedirs(ns.outdir, exist_ok=True)
-    core.write_classified(rows, ns.outdir)
+    csv_rows = [{k: v for k, v in r.items() if k != '_rowid'} for r in rows]
+    core.write_classified(csv_rows, ns.outdir)
     print("已写修复后 classified.csv ->", os.path.join(ns.outdir, 'classified.csv'))
 
     if ns.write:

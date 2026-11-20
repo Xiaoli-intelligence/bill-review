@@ -81,7 +81,7 @@ _ORG_SUFFIX = ('有限公司', '有限责任公司', '公司', '集团', '人力
 
 def is_income_payer(cp):
     """对手方是否为外部付款方（打钱给本人）。是→该笔入账应计为收入，而非中性。"""
-    s = (cp or '').strip()
+    s = (cp or '').replace(' ', '').replace('\u3000', '').strip()
     if not s:
         return False
     if any(x in s for x in _SELF_NAMES):
@@ -95,7 +95,7 @@ def is_income_payer(cp):
 
 def income_kind(cp):
     """外部付款方入账的二级分类：人力/劳务/薪 → 工资；其余公司/机构 → 经营收入。"""
-    s = cp or ''
+    s = (cp or '').replace(' ', '').replace('\u3000', '')
     if any(x in s for x in ('人力资源', '劳务', '薪')):
         return '工资'
     return '经营收入'
@@ -394,7 +394,9 @@ def cross_source_dedupe(rows, bank=('icbc', 'cmb'), wallet=('wechat', 'alipay'),
 
     对每条 bank 行，若存在同金额（绝对值相同）且日期相差 <= days 的 wallet 行，
     则丢弃 bank 行、保留 wallet 行（wallet 有商户/分类明细，信息更全）。
-    收入同理：钱包入账（如经营收款）在银行卡侧常再记一笔「他行汇入」，一并去重。
+
+    只在 expense / income 行之间去重：中性行（网转/银证/还款/提现等账户互转）
+    不是消费或收入，不参与，避免把「同额同日但独立」的转账误删。
     返回 (保留行, 丢弃数)。
     """
     from datetime import date
@@ -407,14 +409,14 @@ def cross_source_dedupe(rows, bank=('icbc', 'cmb'), wallet=('wechat', 'alipay'),
 
     widx = defaultdict(list)
     for r in rows:
-        if r.get('source') in wallet:
+        if r.get('source') in wallet and r.get('type') in ('expense', 'income'):
             a = round(abs(float(r.get('amount') or 0)), 2)
             d = _d(r.get('datetime') or '')
             if a > 0 and d:
                 widx[a].append(d)
     kept, dropped = [], 0
     for r in rows:
-        if r.get('source') in bank:
+        if (r.get('source') in bank and r.get('type') in ('expense', 'income')):
             a = round(abs(float(r.get('amount') or 0)), 2)
             d = _d(r.get('datetime') or '')
             if a > 0 and d and any(abs((d - w).days) <= days for w in widx.get(a, [])):
