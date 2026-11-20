@@ -102,6 +102,9 @@ def _to_dicts(rows, start, headers):
 def load_file(path, mapping=None):
     """读入任意支持格式的账单文件，返回 (source, normalized_rows)。"""
     ext = os.path.splitext(path)[1].lower()
+    if ext == '.pdf':
+        from .cmb_pdf import parse as _pdf_cmb
+        return 'cmb', _pdf_cmb(path)
     if ext in ('.xlsx', '.xlsm'):
         rows = _rows_from_excel(path)
     elif ext == '.xls':

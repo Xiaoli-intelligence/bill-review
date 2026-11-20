@@ -27,7 +27,8 @@ def _classify_inputs(inputs, knowledge):
         sources[os.path.basename(p)] = (src, len(out))
         allrows.extend(out)
     allrows, removed = core.dedupe_rows(allrows)
-    return allrows, sources, removed
+    allrows, cross = core.cross_source_dedupe(allrows)
+    return allrows, sources, removed, cross
 
 
 def build_html(dataset, template_path, out_path):
@@ -51,11 +52,13 @@ def main():
     kb = load_knowledge(ns.knowledge)
     sources = {}
     removed = 0
+    cross = 0
     if ns.classified:
         rows = core.read_csv(ns.classified)
         rows, removed = core.dedupe_rows(rows)
+        rows, cross = core.cross_source_dedupe(rows)
     elif ns.input:
-        rows, sources, removed = _classify_inputs(ns.input, kb)
+        rows, sources, removed, cross = _classify_inputs(ns.input, kb)
     else:
         print('需要 --input 或 --classified', file=sys.stderr)
         return 2
@@ -70,7 +73,7 @@ def main():
     st = dataset['stats']
     print(json.dumps({
         'out': ns.out, 'rows': st['total'], 'auto_pct': st['auto_pct'],
-        'review': st['review'], 'dedupe_removed': removed,
+        'review': st['review'], 'dedupe_removed': removed, 'cross_source_removed': cross,
         'sources': sources, 'fields': len(dataset['fields']), 'views': len(dataset['views']),
     }, ensure_ascii=False, indent=2))
     if ns.open:

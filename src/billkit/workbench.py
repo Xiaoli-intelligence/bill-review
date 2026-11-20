@@ -82,9 +82,14 @@ def build_dataset(rows, batch=None, sources=None, generated_at=None):
     rows = list(rows or [])
     src_vals = sorted({(r.get('source') or '').strip() for r in rows if (r.get('source') or '').strip()})
     out_rows = []
+    seen = set()
     for i, r in enumerate(rows):
         rr = dict(r)
-        rr['_id'] = str(r.get('transaction_id') or '') or ('r%d' % i)
+        rid = str(r.get('transaction_id') or '')
+        if not rid or rid in seen:
+            rid = 'r%d' % i
+        seen.add(rid)
+        rr['_id'] = rid
         # 归一化布尔供前端直接读
         rr['needs_review'] = _nzr(r)
         out_rows.append(rr)
