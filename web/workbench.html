@@ -139,6 +139,8 @@ const TAX = WB.taxonomy || [];
 const FIELDS = WB.fields || [];
 const FMAP = {}; FIELDS.forEach(f=>FMAP[f.key]=f);
 let ROWS = (WB.rows||[]).map(r=>({...r}));
+const PROD_HOST=/(^|\.)finlaw\.cloud$/.test(location.hostname);
+let WB_USER=null;
 
 /* ---------- 持久化 ---------- */
 const PKEY='billkit_wb_prefs_v1';
@@ -285,6 +287,7 @@ function render(){
     transactions:viewTransactions,taxonomy:viewTaxonomy,rules:viewRules,ai:viewAI,reports:viewReports,
     export:viewExport,exports:viewExports,settings:viewSettings,data:viewData};
   (map[S.route]||viewDashboard)();
+  if(WB_USER){const tb=document.querySelector('#topbar');if(tb&&tb.appendChild){const sp=document.createElement('span');sp.className='mini';sp.style.marginLeft='10px';sp.textContent='已登录 '+(WB_USER.name||WB_USER.email||'');tb.appendChild(sp);}}
 }
 
 /* ---------- 总览 ---------- */
@@ -718,12 +721,38 @@ function applyTxnQuery(){
 window.addEventListener('hashchange',()=>{S.page=0;if(uq()==='transactions')applyTxnQuery();render();});
 window.addEventListener('popstate',()=>{S.page=0;if(uq()==='transactions')applyTxnQuery();render();});
 
-/* ---------- 初始化 ---------- */
-(function(){
+/* ---------- 初始化：线上用 SSOS 登录门禁，本地单文件离线直开 ---------- */
+function startApp(){
   S.viewId=uqParams().get('view')||'all';
   if(uq()==='transactions')applyTxnQuery();
   else loadView(S.viewId||'all');
   render();
+}
+function showAuthGate(msg){
+  const d=document.createElement('div');d.id='authgate';
+  d.innerHTML='<div style="position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:200">'
+    +'<div style="background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:28px;width:360px;text-align:center">'
+    +'<div style="font-size:18px;font-weight:700;margin-bottom:6px">billkit</div>'
+    +'<div class="mini" style="margin-bottom:18px">使用创业OS 账号登录后访问</div>'
+    +'<button class="primary" id="gateLogin" style="width:100%;padding:10px">使用创业OS 登录</button>'
+    +'<div class="mini" id="gateMsg" style="margin-top:10px">'+esc(msg||'')+'</div>'
+    +'<button class="ghost" id="gateRetry" style="margin-top:8px">我已登录，重试</button>'
+    +'</div></div>';
+  document.body.appendChild(d);
+  document.getElementById('gateLogin').onclick=function(){window.open('https://app.finlaw.cloud/','_blank');};
+  document.getElementById('gateRetry').onclick=function(){location.reload();};
+}
+async function bootAuth(){
+  try{
+    const r=await fetch('/api/auth/session',{credentials:'include'});
+    if(!r.ok){showAuthGate(r.status===401?'未检测到登录态，请先登录创业OS':'登录服务暂时不可用');return;}
+    const s=await r.json(); let me=s.user;
+    try{const pr=await fetch('/api/auth/profile',{headers:{Authorization:'Bearer '+(s.accessToken||'')}});if(pr.ok)me=await pr.json();}catch(e){}
+    WB_USER=me||s.user||{}; startApp();
+  }catch(e){ showAuthGate('登录服务暂时不可用'); }
+}
+(function(){
+  if(PROD_HOST){ bootAuth(); } else { startApp(); }
 })();
 </script>
 </body>
