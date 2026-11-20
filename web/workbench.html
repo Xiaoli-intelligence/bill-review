@@ -267,9 +267,9 @@ function saveAsView(name){
 const NAV=[
   {group:'工作台',items:[['dashboard','经营总览','▦'],['inbox','待办提醒','☑']]},
   {group:'导入',items:[['ingest','数据导入','⇪'],['batches','批次管理','▤'],['sources','来源映射','⇄']]},
-  {group:'交易',items:[['transactions','交易明细','≡']]},
+  {group:'交易',items:[['transactions','交易明细','≡'],['ledger','明细账本','▤']]},
   {group:'分类库',items:[['taxonomy','分类体系','❏'],['rules','商户规则','⌗'],['ai','智能分类','✦']]},
-  {group:'报表',items:[['reports','收支总览','▥'],['reports-structure','收支结构','◫'],['reports-quality','质量与来源','◎']]},
+  {group:'报表',items:[['reports','收支总览','▥'],['reports-structure','收支结构','◫'],['reports-share','分类占比','▦'],['reports-cashflow','现金流表','↗'],['reports-year','年度对比','◱'],['reports-accounts','账户对账','⇄'],['reports-anomaly','异常检测','!'],['reports-quality','质量来源','◎'],['reports-budget','预算目标','◐']]},
   {group:'导出',items:[['export','台账导出','⇩'],['exports','导出记录','▦']]},
 ];
 const SYS=[['settings','偏好设置','⚙'],['data','数据隐私','🔒']];
@@ -284,7 +284,8 @@ function render(){
   const r=uq(); S.route=r||'dashboard';
   renderNav();
   const map={dashboard:viewDashboard,inbox:viewInbox,ingest:viewIngest,batches:viewBatches,sources:viewSources,
-    transactions:viewTransactions,taxonomy:viewTaxonomy,rules:viewRules,ai:viewAI,reports:viewReports,'reports-structure':viewReportsStructure,'reports-quality':viewReportsQuality,
+    transactions:viewTransactions,ledger:viewLedger,taxonomy:viewTaxonomy,rules:viewRules,ai:viewAI,
+    reports:viewReports,'reports-structure':viewReportsStructure,'reports-share':viewReportsShare,'reports-cashflow':viewCashflow,'reports-year':viewYear,'reports-accounts':viewAccounts,'reports-anomaly':viewAnomaly,'reports-quality':viewReportsQuality,'reports-budget':viewBudget,
     export:viewExport,exports:viewExports,settings:viewSettings,data:viewData};
   (map[S.route]||viewDashboard)();
   if(WB_USER){const tb=document.querySelector('#topbar');if(tb&&tb.appendChild){const sp=document.createElement('span');sp.className='mini';sp.style.marginLeft='10px';sp.textContent='已登录 '+(WB_USER.name||WB_USER.email||'');tb.appendChild(sp);}}
@@ -639,6 +640,107 @@ function viewReportsQuality(){
 function bars(arr,total){const mx=Math.max(1,...arr.map(a=>a[1]));return arr.length?arr.map(([k,v])=>`<div class="brow"><div class="lab" title="${esc(k)}">${esc(k)}</div><div class="tr"><i style="width:${(v/mx*100).toFixed(1)}%"></i></div><div class="val">${fmt0(v)} <span class="mini">${total?Math.round(v/total*100):0}%</span></div></div>`).join(''):'<div class="hint">无数据</div>';}
 function line(arr){if(!arr.length)return '<div class="hint">无数据</div>';const W=900,H=220,pl=50,pb=28,pt=10,pr=12;const mx=Math.max(1,...arr.map(a=>a[1]));const sx=i=>pl+(W-pl-pr)*(arr.length>1?i/(arr.length-1):0);const sy=v=>pt+(H-pt-pb)*(1-v/mx);let d='',dots='',xl='';arr.forEach(([m,v],i)=>{const x=sx(i),y=sy(v);d+=(i?'L':'M')+x.toFixed(1)+' '+y.toFixed(1)+' ';dots+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.5" fill="#4f8cff"/>`;if(arr.length<=14||i%Math.ceil(arr.length/14)===0)xl+=`<text x="${x.toFixed(1)}" y="${H-8}" font-size="10" fill="#8b93a7" text-anchor="middle">${m.slice(2)}</text>`;});return `<svg viewBox="0 0 ${W} ${H}"><line x1="${pl}" y1="${H-pb}" x2="${W-pr}" y2="${H-pb}" stroke="#262b36"/><path d="${d}" fill="none" stroke="#4f8cff" stroke-width="2"/>${dots}${xl}</svg>`;}
 
+/* ---------- 报表：更多看板 ---------- */
+let LEDGER_MONTH=null;
+let BUDGET=0; try{BUDGET=parseFloat(localStorage.getItem('billkit_budget')||'0')||0;}catch(e){BUDGET=0;}
+function _pct(v,t){return t?((v/t)*100).toFixed(1)+'%':'0%';}
+function _thead(cols){return '<thead><tr>'+cols.map(c=>`<th>${c}</th>`).join('')+'</tr></thead>';}
+function lineSigned(arr){if(!arr.length)return '<div class="hint">无数据</div>';const W=960,H=240,pl=56,pb=28,pt=12,pr=12;const vals=arr.map(a=>a[1]);const mx=Math.max(1,...vals),mn=Math.min(0,...vals),rng=mx-mn||1;const sx=i=>pl+(W-pl-pr)*(arr.length>1?i/(arr.length-1):0);const sy=v=>pt+(H-pt-pb)*(1-(v-mn)/rng);const zero=sy(0);const path=arr.map(([,v],i)=>(i?'L':'M')+sx(i).toFixed(1)+' '+sy(v).toFixed(1)+' ').join('');let xl='';arr.forEach(([m],i)=>{if(arr.length<=14||i%Math.ceil(arr.length/14)===0)xl+=`<text x="${sx(i).toFixed(1)}" y="${H-8}" font-size="10" fill="#8b93a7" text-anchor="middle">${m.slice(2)}</text>`;});return `<svg viewBox="0 0 ${W} ${H}"><line x1="${pl}" y1="${zero}" x2="${W-pr}" y2="${zero}" stroke="#3a4152"/><path d="${path}" fill="none" stroke="#4f8cff" stroke-width="2"/>${xl}</svg>`;}
+
+function viewReportsShare(){
+  const exp=_sum(ROWS.filter(r=>r.type==='expense')),inc=_sum(ROWS.filter(r=>r.type==='income'));
+  const m={};ROWS.forEach(r=>{const k=r.purpose_l1||'其他';(m[k]=m[k]||{l1:k,inc:0,exp:0,n:0});m[k].n++;if(r.type==='income')m[k].inc+=(+r.amount||0);if(r.type==='expense')m[k].exp+=(+r.amount||0);});
+  const L=Object.values(m).sort((a,b)=>b.exp-a.exp);
+  const expArr=L.filter(x=>x.exp>0).map(x=>[x.l1,x.exp]).sort((a,b)=>b[1]-a[1]);
+  const incArr=L.filter(x=>x.inc>0).map(x=>[x.l1,x.inc]).sort((a,b)=>b[1]-a[1]);
+  const rowsHtml=L.map(x=>`<tr><td>${esc(x.l1)}</td><td class="num">${fmt0(x.exp)}</td><td class="num">${_pct(x.exp,exp)}</td><td class="num">${fmt0(x.inc)}</td><td class="num">${_pct(x.inc,inc)}</td><td class="num" style="color:${x.inc-x.exp>=0?'var(--inc)':'var(--exp)'}">${fmt0(x.inc-x.exp)}</td><td class="num">${x.n}</td></tr>`).join('');
+  const l2=_agg(ROWS.filter(r=>r.type==='expense'),r=>(r.purpose_l1||'其他')+'·'+(r.purpose_l2||'—')).slice(0,20);
+  $('#topbar').innerHTML='<h1>分类占比</h1>';
+  $('#view').innerHTML=`<div class="grid2">
+      <div class="box"><h2>支出 · 各板块占比</h2>${bars(expArr,exp)}</div>
+      <div class="box"><h2>收入 · 各板块占比</h2>${bars(incArr,inc)}</div>
+    </div>
+    <div class="box"><h2>板块收支对比</h2><div class="tablewrap"><table>${_thead(['板块','支出','支出占比','收入','收入占比','净额','笔数'])}<tbody>${rowsHtml}</tbody></table></div></div>
+    <div class="box"><h2>支出 · 二级分类 Top 20</h2>${bars(l2,exp)}</div>`;
+}
+function viewCashflow(){
+  const by={};ROWS.forEach(r=>{const mm=(r.datetime||'').slice(0,7);if(!mm)return;(by[mm]=by[mm]||{m:mm,inc:0,exp:0});if(r.type==='income')by[mm].inc+=(+r.amount||0);if(r.type==='expense')by[mm].exp+=(+r.amount||0);});
+  const arr=Object.values(by).sort((a,b)=>a.m<b.m?-1:1);let cum=0;arr.forEach(x=>{x.net=x.inc-x.exp;cum+=x.net;x.cum=cum;});
+  const netArr=arr.map(x=>[x.m,x.net]),cumArr=arr.map(x=>[x.m,x.cum]);
+  const rowsHtml=arr.map(x=>`<tr><td>${x.m}</td><td class="num">${fmt0(x.inc)}</td><td class="num">${fmt0(x.exp)}</td><td class="num" style="color:${x.net>=0?'var(--inc)':'var(--exp)'}">${fmt0(x.net)}</td><td class="num">${fmt0(x.cum)}</td></tr>`).join('');
+  $('#topbar').innerHTML='<h1>现金流</h1>';
+  $('#view').innerHTML=`<div class="box"><h2>累计净额（收入−支出）</h2>${lineSigned(cumArr)}</div>
+    <div class="box"><h2>月度净额</h2><div class="tablewrap"><table>${_thead(['月份','收入','支出','净额','累计'])}<tbody>${rowsHtml}</tbody></table></div></div>`;
+}
+function viewYear(){
+  const m={};ROWS.forEach(r=>{const y=(r.datetime||'').slice(0,4);if(!y)return;(m[y]=m[y]||{y,inc:0,exp:0,n:0});m[y].n++;if(r.type==='income')m[y].inc+=(+r.amount||0);if(r.type==='expense')m[y].exp+=(+r.amount||0);});
+  const L=Object.values(m).sort((a,b)=>a.y<b.y?-1:1);
+  const rowsHtml=L.map(x=>`<tr><td>${x.y}</td><td class="num">${fmt0(x.inc)}</td><td class="num">${fmt0(x.exp)}</td><td class="num" style="color:${x.inc-x.exp>=0?'var(--inc)':'var(--exp)'}">${fmt0(x.inc-x.exp)}</td><td class="num">${x.n}</td></tr>`).join('');
+  $('#topbar').innerHTML='<h1>年度对比</h1>';
+  $('#view').innerHTML=`<div class="grid2">
+      <div class="box"><h2>各年支出</h2>${bars(L.map(x=>[x.y,x.exp]),Math.max(1,...L.map(x=>x.exp)))}</div>
+      <div class="box"><h2>各年收入</h2>${bars(L.map(x=>[x.y,x.inc]),Math.max(1,...L.map(x=>x.inc)))}</div>
+    </div>
+    <div class="box"><h2>年度汇总</h2><div class="tablewrap"><table>${_thead(['年度','收入','支出','净额','笔数'])}<tbody>${rowsHtml}</tbody></table></div></div>`;
+}
+function viewAccounts(){
+  const m={};ROWS.forEach(r=>{const k=r.source||'未知';(m[k]=m[k]||{s:k,inc:0,exp:0,neu:0,n:0});m[k].n++;if(r.type==='income')m[k].inc+=(+r.amount||0);else if(r.type==='expense')m[k].exp+=(+r.amount||0);else m[k].neu+=(+r.amount||0);});
+  const L=Object.values(m).sort((a,b)=>(b.inc+b.exp)-(a.inc+a.exp));
+  const rowsHtml=L.map(x=>`<tr><td>${esc(x.s)}</td><td class="num">${fmt0(x.inc)}</td><td class="num">${fmt0(x.exp)}</td><td class="num">${fmt0(x.neu)}</td><td class="num" style="color:${x.inc-x.exp>=0?'var(--inc)':'var(--exp)'}">${fmt0(x.inc-x.exp)}</td><td class="num">${x.n}</td></tr>`).join('');
+  const netArr=L.map(x=>[x.s,Math.abs(x.inc-x.exp)]).sort((a,b)=>b[1]-a[1]);
+  $('#topbar').innerHTML='<h1>账户对账</h1>';
+  $('#view').innerHTML=`<div class="box"><h2>各来源 / 账户 收支与净流</h2><div class="tablewrap"><table>${_thead(['来源','收入','支出','中性','净流','笔数'])}<tbody>${rowsHtml}</tbody></table></div></div>
+    <div class="box"><h2>净流规模（绝对值）</h2>${bars(netArr,Math.max(1,...netArr.map(a=>a[1])))}</div>`;
+}
+function viewAnomaly(){
+  const big=ROWS.filter(r=>(+r.amount||0)>=5000).sort((a,b)=>(+b.amount)-(+a.amount));
+  const low=ROWS.filter(r=>(+r.confidence||0)<0.6 && r.type!=='neutral');
+  const revBig=ROWS.filter(r=>isReview(r)&&(+r.amount||0)>=1000).sort((a,b)=>(+b.amount)-(+a.amount));
+  const tbl=arr=>`<div class="tablewrap"><table>${_thead(['时间','对手方','收支','金额','分类','来源'])}<tbody>${arr.slice(0,30).map(r=>`<tr><td>${(r.datetime||'').slice(0,10)}</td><td>${esc(r.counterparty||'')}</td><td>${r.type}</td><td class="num">${(+r.amount||0).toFixed(2)}</td><td>${esc(r.purpose_l1||'')}</td><td>${esc(r.source||'')}</td></tr>`).join('')||'<tr><td colspan="6" class="hint">无</td></tr>'}</tbody></table></div>`;
+  $('#topbar').innerHTML='<h1>异常检测</h1>';
+  $('#view').innerHTML=`<div class="cards"><div class="card"><div class="k">大额(≥5000)</div><div class="v">${big.length}</div></div><div class="card"><div class="k">低置信(<0.6)</div><div class="v">${low.length}</div></div><div class="card"><div class="k">待复核且大额</div><div class="v">${revBig.length}</div></div></div>
+    <div class="box"><h2>大额 Top 30</h2>${tbl(big)}</div>
+    <div class="box"><h2>待复核且大额(≥1000) Top 30</h2>${tbl(revBig)}</div>`;
+}
+function viewBudget(){
+  const months=[...new Set(ROWS.map(r=>(r.datetime||'').slice(0,7)).filter(Boolean))];
+  const expAll=_sum(ROWS.filter(r=>r.type==='expense'));const monthly=months.length?expAll/months.length:0;
+  const ms=[...months].sort();const latest=ms[ms.length-1];
+  const latestExp=_sum(ROWS.filter(r=>r.type==='expense'&&(r.datetime||'').slice(0,7)===latest));
+  const m={};ROWS.forEach(r=>{if(r.type!=='expense')return;const k=r.purpose_l1||'其他';m[k]=(m[k]||0)+(+r.amount||0);});
+  const rowsL1=Object.entries(m).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="num">${fmt0(v/Math.max(1,months.length))}</td><td class="num">${_pct(v,expAll)}</td></tr>`).join('');
+  const bud=BUDGET||monthly;
+  $('#topbar').innerHTML='<h1>预算目标</h1>';
+  $('#view').innerHTML=`<div class="cards">
+      <div class="card"><div class="k">月度预算</div><div class="v">${fmt0(bud)}</div><div class="s"><input id="budInput" type="number" value="${Math.round(bud)}" style="width:110px;margin-top:6px"> <button onclick="window.__setBudget(document.getElementById('budInput').value)" style="padding:2px 8px">设</button></div></div>
+      <div class="card"><div class="k">月均支出</div><div class="v" style="color:var(--exp)">${fmt0(monthly)}</div></div>
+      <div class="card"><div class="k">最新月支出(${latest||'—'})</div><div class="v">${fmt0(latestExp)}</div></div>
+      <div class="card"><div class="k">预算余量(月均)</div><div class="v" style="color:${bud-monthly>=0?'var(--inc)':'var(--exp)'}">${fmt0(bud-monthly)}</div></div>
+    </div>
+    <div class="box"><h2>各板块月均支出与占比</h2><div class="tablewrap"><table>${_thead(['板块','月均支出','占支出比'])}<tbody>${rowsL1}</tbody></table></div></div>`;
+}
+window.__setBudget=function(v){BUDGET=parseFloat(v)||0;try{localStorage.setItem('billkit_budget',String(BUDGET));}catch(e){};viewBudget();};
+
+function viewLedger(){
+  const rows=ROWS.slice().sort((a,b)=>(a.datetime||'')<(b.datetime||'')?-1:1);
+  let run=0;rows.forEach(r=>{if(r.type==='income')run+=(+r.amount||0);else if(r.type==='expense')run-=(+r.amount||0);r.__run=run;});
+  const months=[...new Set(rows.map(r=>(r.datetime||'').slice(0,7)).filter(Boolean))].sort();
+  if(!LEDGER_MONTH||months.indexOf(LEDGER_MONTH)<0)LEDGER_MONTH=months[months.length-1];
+  const sel=months.slice().reverse().map(mm=>`<option ${mm===LEDGER_MONTH?'selected':''}>${mm}</option>`).join('');
+  const fr=rows.filter(r=>(r.datetime||'').slice(0,7)===LEDGER_MONTH);
+  const inc=_sum(fr.filter(r=>r.type==='income')),exp=_sum(fr.filter(r=>r.type==='expense'));
+  const body=fr.map(r=>`<tr><td>${(r.datetime||'').slice(5,16)}</td><td>${esc(r.counterparty||'')}</td><td><span class="badge">${r.type==='income'?'收入':r.type==='expense'?'支出':'中性'}</span></td><td class="num">${r.type==='income'?'+':r.type==='expense'?'-':''}${(+r.amount||0).toFixed(2)}</td><td>${esc(r.purpose_l1||'')}/${esc(r.purpose_l2||'')}</td><td>${esc(r.account||r.source||'')}</td><td>${esc((r.note||'').slice(0,18))}</td><td class="num">${(r.__run||0).toFixed(2)}</td></tr>`).join('');
+  $('#topbar').innerHTML='<h1>明细账本</h1><div class="grow"></div><label class="mini">月份 <select id="ledMonth" onchange="window.__ledgerMonth(this.value)">'+sel+'</select></label>';
+  $('#view').innerHTML=`<div class="cards">
+      <div class="card"><div class="k">本月收入</div><div class="v" style="color:var(--inc)">${fmt0(inc)}</div></div>
+      <div class="card"><div class="k">本月支出</div><div class="v" style="color:var(--exp)">${fmt0(exp)}</div></div>
+      <div class="card"><div class="k">本月净额</div><div class="v">${fmt0(inc-exp)}</div></div>
+      <div class="card"><div class="k">本月笔数</div><div class="v">${fr.length}</div></div>
+    </div>
+    <div class="box"><h2>${LEDGER_MONTH} 明细流水（结余=累计）</h2><div class="tablewrap"><table>${_thead(['时间','对手方','收支','金额','分类','账户','备注','结余'])}<tbody>${body||'<tr><td colspan="8" class="hint">本月无记录</td></tr>'}</tbody></table></div></div>`;
+}
+window.__ledgerMonth=function(mm){LEDGER_MONTH=mm;viewLedger();};
+
 /* ---------- 导出 ---------- */
 function viewExport(){
   $('#topbar').innerHTML=`<h1>导出到账本</h1>`;
@@ -817,14 +919,14 @@ function showAuthGate(msg){
     g('rgSubmit').disabled=true;setMsg('rgMsg','注册中…');
     const reg=await authApi('/api/auth/register',{email,password:pwd,name,code,terms_accepted:true,liability_terms_accepted:true,product:'billkit'});
     if(!reg.ok){setMsg('rgMsg',(reg.data&&reg.data.error)||'注册失败');g('rgSubmit').disabled=false;return;}
-    const lg=await authApi('/api/auth/login',{email,password:pwd});
+    const lg=await authApi('/api/auth/login',{email,password:pwd,product:'billkit'});
     if(!lg.ok){setMsg('rgMsg','注册成功，请用登录入口登录');g('rgSubmit').disabled=false;return;}
     location.reload();
   };
 }
 async function bootAuth(){
   try{
-    const r=await fetch('/api/auth/session',{credentials:'include'});
+    const r=await fetch('/api/auth/session?product=billkit',{credentials:'include'});
     if(!r.ok){showAuthGate(r.status===401?'未检测到登录态，请先登录创业OS':'登录服务暂时不可用');return;}
     const s=await r.json(); let me=s.user;
     try{const pr=await fetch('/api/auth/profile',{headers:{Authorization:'Bearer '+(s.accessToken||'')}});if(pr.ok)me=await pr.json();}catch(e){}
