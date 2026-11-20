@@ -14,6 +14,7 @@
 9. ~~**工行 / 招行原始导出适配器**（xlsx 表头指纹 + 带符号金额；合成样本 + golden 测试）。~~ ✅ 2026-11-20
 10. ~~**Firefly III 导入联调**：契约校验 + 可选实机 REST 导入脚本（`scripts/verify_firefly.py`）。~~ ✅ 2026-11-20
 11. ~~**非账单 profile**：列映射适配器 `--mapping` + `profiles/statement.example.json`。~~ ✅ 2026-11-20
+12. ~~**本地复核台**：数据内嵌 `build/review_live.html` + 收支概览 + 待复核/红包/收支筛选 + 导出知识库。~~ ✅ 2026-11-20
 
 ## 待办
 1. Firefly **真实实例**端到端（导入路径已用本地 HTTP 桩端到端通过；给 `FIREFLY_URL`/`FIREFLY_TOKEN` + `--import` 即跑真实实例）。

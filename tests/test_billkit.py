@@ -270,12 +270,31 @@ def test_firefly_live_import_stub():
     assert '总数=2' in msg, msg
 
 
+def test_hongbao_refund():
+    rows = [{'transaction_id': 'H1', 'source': 'wechat', 'account': '', 'datetime': '2025-06-01 00:00:00',
+             'amount': '5.00', 'type': 'expense', 'counterparty': '某好友', 'category': '微信红包-退款',
+             'payment_method': '', 'payment_channel': '', 'note': '', 'original_record': '{}'}]
+    out = core.classify_rows(rows, knowledge={})
+    assert out[0]['purpose_l1'] == '退款/冲正' and out[0]['purpose_l2'] == '红包退款', out[0]
+
+
+def test_make_review():
+    out = os.path.join(tempfile.mkdtemp(prefix='billkit_mkrev_'), 'r.html')
+    env = dict(os.environ, PYTHONPATH=SRC)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'make_review.py'),
+                        '--input', SAMPLE, '--out', out], capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stderr
+    html = open(out, encoding='utf-8').read()
+    assert '__EMBED_DATA__' in html and 'purpose_l1' in html
+    assert os.path.getsize(out) > 1000
+
+
 def main():
     tests = [test_sample_all, test_generic_adapter, test_wechat_adapter, test_alipay_adapter,
              test_knowledge_compounding, test_batch_idempotent_and_diff, test_incremental_filter,
              test_dedupe, test_export_targets, test_profile_targets, test_cli_exit_codes,
              test_icbc_adapter_csv, test_cmb_adapter_csv, test_excel_roundtrip, test_gbk_alipay,
-             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub]
+             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review]
     passed = 0
     for t in tests:
         t()

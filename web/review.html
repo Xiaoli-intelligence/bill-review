@@ -3,20 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>账单复核</title>
+<title>账单复核台</title>
 <style>
-  :root{--bg:#0f1115;--panel:#171a21;--line:#262b36;--fg:#e6e9ef;--dim:#8b93a7;--accent:#4f8cff;--ok:#37c98b;--warn:#f5a524;}
+  :root{--bg:#0f1115;--panel:#171a21;--line:#262b36;--fg:#e6e9ef;--dim:#8b93a7;--accent:#4f8cff;--ok:#37c98b;--warn:#f5a524;--pink:#ff6b9a;--exp:#ff7a7a;--inc:#37c98b;--neu:#8b93a7;}
   *{box-sizing:border-box}
   body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI",sans-serif;background:var(--bg);color:var(--fg)}
-  header{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:10}
+  header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:20;flex-wrap:wrap}
   header h1{font-size:15px;margin:0;font-weight:600}
-  .stat{color:var(--dim);font-size:13px}.stat b{color:var(--fg)}
   .grow{flex:1}
   button,select,input{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
   button{cursor:pointer}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button:disabled{opacity:.4;cursor:default}
-  .bar{display:flex;gap:10px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-  .bar .sep{width:1px;height:20px;background:var(--line)}
-  main{display:grid;grid-template-columns:300px 1fr;height:calc(100vh - 104px)}
+  .cards{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;padding:12px 16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .card .k{color:var(--dim);font-size:12px}.card .v{font-size:20px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+  .bar{display:flex;gap:8px;align-items:center;padding:8px 16px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap}
+  .tab{padding:5px 12px;border:1px solid var(--line);border-radius:999px;cursor:pointer;color:var(--dim);font-size:13px}
+  .tab.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .mini{color:var(--dim);font-size:12px}
+  .sep{width:1px;height:20px;background:var(--line)}
+  #overview{padding:10px 16px;border-bottom:1px solid var(--line)}
+  #overview summary{cursor:pointer;color:var(--dim);font-size:13px}
+  .ovgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:8px}
+  .ovbox .h{color:var(--dim);font-size:12px;margin-bottom:6px}
+  .brow{display:flex;align-items:center;gap:8px;margin:3px 0;font-size:12px}
+  .brow .lab{width:96px;text-align:right;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .brow .tr{flex:1;background:#22283a;border-radius:5px;height:14px;position:relative}
+  .brow .tr i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:var(--accent)}
+  .brow .val{width:110px;text-align:right;font-variant-numeric:tabular-nums}
+  main{display:grid;grid-template-columns:300px 1fr;height:calc(100vh - 300px);min-height:340px}
   .merch{border-right:1px solid var(--line);overflow:auto;padding:8px}
   .merch .m{display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
   .merch .m .top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
@@ -25,58 +40,68 @@
   .merch select{width:100%;padding:4px 6px;font-size:12px}
   .tablewrap{overflow:auto}
   table{border-collapse:collapse;width:100%;font-size:13px}
-  th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+  th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
   th{position:sticky;top:0;background:var(--panel);z-index:2;color:var(--dim);font-weight:500}
   td.num{text-align:right;font-variant-numeric:tabular-nums}
-  tr.changed{background:rgba(55,201,139,.10)}
-  tr.done{opacity:.5}
-  tr.sel{background:rgba(79,140,255,.12)}
-  td select,td input[data-l2]{padding:3px 6px;font-size:12px;width:110px}
+  tr.changed{background:rgba(55,201,139,.10)} tr.done{opacity:.55} tr.sel{background:rgba(79,140,255,.12)}
+  td select,td input[data-l2]{padding:3px 6px;font-size:12px;width:112px}
   .conf{font-size:11px;padding:1px 6px;border-radius:999px;background:#22283a;color:var(--dim)}
-  .conf.low{background:rgba(245,165,36,.18);color:var(--warn)}
-  .conf.ai{background:rgba(79,140,255,.18);color:#9db8ff}
-  .hint{color:var(--dim);font-size:12px;padding:24px}
-  .mini{color:var(--dim);font-size:12px}
+  .conf.low{background:rgba(245,165,36,.18);color:var(--warn)} .conf.ai{background:rgba(79,140,255,.18);color:#9db8ff}
+  .tag{font-size:11px;padding:1px 6px;border-radius:999px;background:#22283a;color:var(--dim)}
+  .tag.hb{background:rgba(255,107,154,.18);color:var(--pink)}
+  .tag.exp{color:var(--exp)} .tag.inc{color:var(--inc)} .tag.neu{color:var(--neu)}
+  .hint{color:var(--dim);font-size:12px;padding:20px}
   #selinfo{color:var(--accent);font-size:13px;min-width:64px}
 </style>
 </head>
 <body>
 <header>
-  <h1>账单复核</h1>
+  <h1>账单复核台</h1>
   <label class="mini">账单文件 <input type="file" id="file" accept=".csv" style="border:0;padding:0"></label>
-  <span class="stat" id="stat">未加载</span>
+  <span class="mini" id="stat">未加载</span>
   <div class="grow"></div>
   <button class="primary" id="export" disabled>导出已复核 CSV</button>
   <button id="kbexport" disabled>导出知识库</button>
 </header>
+
+<div class="cards" id="cards"></div>
+
+<details id="overview"><summary>收支概览（点击展开）</summary><div class="ovgrid" id="ovgrid"></div></details>
+
 <div class="bar">
-  <label class="mini">来源 <select id="fsrc"><option value="">全部</option></select></label>
-  <label class="mini">搜索对手方 <input id="fsearch" placeholder="关键词" style="width:140px"></label>
-  <label class="mini"><input type="checkbox" id="fonly" checked> 只看待复核</label>
-  <label class="mini">排序 <select id="fsort"><option value="date_desc">时间↓</option><option value="amount_desc">金额↓</option><option value="amount_asc">金额↑</option></select></label>
+  <div class="tabs" id="tabs"></div>
   <span class="sep"></span>
+  <label class="mini">来源 <select id="fsrc"><option value="">全部</option></select></label>
+  <label class="mini">搜索 <input id="fsearch" placeholder="对手方/备注/类别" style="width:150px"></label>
+  <label class="mini">排序 <select id="fsort"><option value="date_desc">时间↓</option><option value="amount_desc">金额↓</option><option value="amount_asc">金额↑</option></select></label>
+  <div class="grow"></div>
   <span id="selinfo">已选 0</span>
   <select id="bulkcat"></select>
   <button id="bulkapply" disabled>应用到选中</button>
-  <div class="grow"></div>
-  <span class="mini" id="progress"></span>
+  <button id="hbrauto" title="按收/支把红包一键归类">红包一键归类</button>
 </div>
+
 <main>
-  <section class="merch" id="merch"><div class="hint">加载 classified.csv 后，这里按对手方列出，选分类即整户套用。</div></section>
+  <section class="merch" id="merch"><div class="hint">加载账单后，这里按对手方列出，选分类即整户套用。</div></section>
   <section class="tablewrap"><table>
-    <thead><tr><th style="width:26px"><input type="checkbox" id="selAll"></th><th>时间</th><th>来源</th><th>对手方</th><th>备注</th><th style="text-align:right">金额</th><th>分类</th><th>子分类</th><th>置信</th></tr></thead>
-    <tbody id="tbody"><tr><td colspan="9" class="hint">尚未加载文件</td></tr></tbody>
+    <thead><tr><th style="width:26px"><input type="checkbox" id="selAll"></th><th>时间</th><th>来源</th><th>类型</th><th>对手方</th><th>备注</th><th style="text-align:right">金额</th><th>分类</th><th>子分类</th><th>置信</th></tr></thead>
+    <tbody id="tbody"><tr><td colspan="10" class="hint">尚未加载数据</td></tr></tbody>
   </table></section>
 </main>
+
+<script>window.__EMBED_DATA__=null;/*__EMBED__*/</script>
 <script>
 const TAX = ['餐饮','交通出行','购物日用','居住','生活服务','娱乐休闲','医疗健康','教育学习','旅游住宿','人情往来','金融保险','投资理财','转账还款','收入','退款/冲正','其他'];
-let COLS=[], RAW=[], CORR={}, SEL=new Set();
+const TABS = [['all','全部'],['review','待复核'],['hongbao','红包'],['income','收入'],['expense','支出'],['neutral','中性/转账']];
+let COLS=[], RAW=[], CORR={}, SEL=new Set(), TAB='all';
 const $=s=>document.querySelector(s);
 const key=r=>r.transaction_id||`${r.source}|${r.datetime}|${r.amount}|${r.counterparty}|${r.note}`;
+const isHB=r=>(((r.category||'')+(r.counterparty||'')+(r.note||'')).indexOf('红包')>=0);
+const fmt=n=>'¥'+(n||0).toLocaleString('zh-CN',{maximumFractionDigits:2});
+const TYPEN={income:'收入',expense:'支出',neutral:'中性'};
 
 function parseCSV(text){
-  const rows=[]; let f='', row=[], q=false;
-  text=text.replace(/^\uFEFF/,'');
+  const rows=[]; let f='', row=[], q=false; text=text.replace(/^\uFEFF/,'');
   for(let i=0;i<text.length;i++){const c=text[i];
     if(q){ if(c==='"'){ if(text[i+1]==='"'){f+='"';i++;} else q=false;} else f+=c; }
     else { if(c==='"') q=true; else if(c===','){row.push(f);f='';} else if(c==='\n'){row.push(f);rows.push(row);row=[];f='';} else if(c==='\r'){} else f+=c; }
@@ -87,92 +112,118 @@ function parseCSV(text){
 function load(text){
   const rows=parseCSV(text); if(!rows.length) return;
   COLS=rows[0]; RAW=rows.slice(1).map(r=>{const o={};COLS.forEach((k,i)=>o[k]=r[i]??'');return o;});
-  CORR={}; SEL=new Set();
-  const cached=localStorage.getItem('billkit_corr'); if(cached) CORR=JSON.parse(cached);
+  CORR={}; SEL=new Set(); TAB='all';
+  try{const cached=localStorage.getItem('billkit_corr'); if(cached) CORR=JSON.parse(cached);}catch(e){}
   const srcs=[...new Set(RAW.map(r=>r.source))].filter(Boolean);
   $('#fsrc').innerHTML='<option value="">全部</option>'+srcs.map(s=>`<option>${s}</option>`).join('');
   $('#bulkcat').innerHTML=TAX.map(t=>`<option>${t}</option>`).join('');
-  $('#export').disabled=false;
-  $('#kbexport').disabled=false;
-  render();
+  $('#tabs').innerHTML=TABS.map(([v,l])=>`<span class="tab${v==='all'?' on':''}" data-tab="${v}">${l}</span>`).join('');
+  $('#export').disabled=false; $('#kbexport').disabled=false;
+  renderOverview(); render();
 }
+function curType(r){return (r.type||'').trim();}
 function filtered(){
-  const src=$('#fsrc').value, q=$('#fsearch').value.trim(), only=$('#fonly').checked, sort=$('#fsort').value;
+  const src=$('#fsrc').value, q=$('#fsearch').value.trim(), sort=$('#fsort').value;
   let xs=RAW.filter(r=>{
-    if(only && r.needs_review!=='1') return false;
+    const t=curType(r);
+    if(TAB==='review' && r.needs_review!=='1') return false;
+    if(TAB==='hongbao' && !isHB(r)) return false;
+    if(TAB==='income' && t!=='income') return false;
+    if(TAB==='expense' && t!=='expense') return false;
+    if(TAB==='neutral' && t!=='neutral') return false;
     if(src && r.source!==src) return false;
-    if(q && !((r.counterparty||'')+(r.note||'')).includes(q)) return false;
+    if(q && !((r.counterparty||'')+(r.note||'')+(r.category||'')).includes(q)) return false;
     return true;
   });
   xs.sort((a,b)=> sort==='amount_desc'? (+b.amount)-(+a.amount) : sort==='amount_asc'? (+a.amount)-(+b.amount) : (b.datetime>a.datetime?1:-1));
   return xs;
 }
 function eff(r){ const c=CORR[key(r)]; return {l1:c?c.l1:(r.purpose_l1||'其他'), l2:c?c.l2:(r.purpose_l2||''), done:!!c}; }
+function renderOverview(){
+  let inc=0,exp=0,neu=0, byPur={}, byIncSrc={};
+  RAW.forEach(r=>{const a=+r.amount||0; const t=curType(r);
+    if(t==='income'){inc+=a; const s=r.source||'其他'; byIncSrc[s]=(byIncSrc[s]||0)+a;}
+    else if(t==='expense'){exp+=a; const p=r.purpose_l1||'其他'; byPur[p]=(byPur[p]||0)+a;}
+    else neu+=a;
+  });
+  const rev=RAW.filter(r=>r.needs_review==='1').length; const hb=RAW.filter(isHB).length;
+  $('#cards').innerHTML=`
+    <div class="card"><div class="k">总笔数</div><div class="v">${RAW.length.toLocaleString()}</div></div>
+    <div class="card"><div class="k">收入合计</div><div class="v" style="color:var(--inc)">${fmt(inc)}</div></div>
+    <div class="card"><div class="k">支出合计</div><div class="v" style="color:var(--exp)">${fmt(exp)}</div></div>
+    <div class="card"><div class="k">中性/转账</div><div class="v" style="color:var(--neu)">${fmt(neu)}</div></div>
+    <div class="card"><div class="k">待复核</div><div class="v" style="color:var(--warn)">${rev}</div></div>
+    <div class="card"><div class="k">红包</div><div class="v" style="color:var(--pink)">${hb}</div></div>`;
+  const purArr=Object.entries(byPur).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  const incArr=Object.entries(byIncSrc).sort((a,b)=>b[1]-a[1]);
+  const bars=(arr,total)=>arr.map(([k,v])=>`<div class="brow"><div class="lab" title="${esc(k)}">${esc(k)}</div><div class="tr"><i style="width:${(v/Math.max(1,...arr.map(a=>a[1]))*100).toFixed(1)}%"></i></div><div class="val">${fmt(v)} <span class="mini">${total?Math.round(v/total*100):0}%</span></div></div>`).join('')||'<div class="mini">无</div>';
+  $('#ovgrid').innerHTML=`<div class="ovbox"><div class="h">支出 · 按用途</div>${bars(purArr,exp)}</div><div class="ovbox"><div class="h">收入 · 按来源</div>${bars(incArr,inc)}</div>`;
+  $('#stat').innerHTML=`共 <b>${RAW.length}</b> 笔`;
+}
 function render(){
   const xs=filtered();
   const rev=RAW.filter(r=>r.needs_review==='1');
   const left=rev.filter(r=>!CORR[key(r)]).length;
-  $('#stat').innerHTML=`总计 <b>${RAW.length}</b> · 待复核 <b>${rev.length}</b> · 剩余 <b>${left}</b>`;
-  $('#progress').textContent = rev.length? `复核进度 ${((rev.length-left)/rev.length*100).toFixed(0)}%`:'';
-  // 商户面板
-  const g={};
-  xs.forEach(r=>{const n=r.counterparty||'（空）';(g[n]=g[n]||[]).push(r);});
-  const arr=Object.entries(g).sort((a,b)=>b[1].length-a[1].length);
-  $('#merch').innerHTML = arr.map(([n,rs])=>{
-    const cur=eff(rs[0]);
-    const opts=TAX.map(t=>`<option ${t===cur.l1?'selected':''}>${t}</option>`).join('');
-    return `<div class="m"><div class="top"><span class="nm">${esc(n)}</span><span class="ct">${rs.length} 条</span></div>`+
-           `<select data-merch="${escA(n)}">${opts}</select></div>`;
-  }).join('') || '<div class="hint">当前条件下无待复核商户</div>';
-  // 表格
-  $('#tbody').innerHTML = xs.slice(0,800).map((r)=>{
-    const e=eff(r); const low=(+r.confidence||0)<0.6; const ai=(r.classify_by==='ai');
-    const k=key(r);
-    return `<tr data-k="${escA(k)}" class="${e.done?'changed':''} ${r.needs_review!=='1'?'done':''} ${SEL.has(k)?'sel':''}">`+
-      `<td><input type="checkbox" data-sel="${escA(k)}" ${SEL.has(k)?'checked':''}></td>`+
-      `<td>${(r.datetime||'').slice(0,16)}</td><td>${esc(r.source)}</td><td>${esc(r.counterparty)}</td>`+
-      `<td title="${escA(r.note)}">${esc((r.note||'').slice(0,16))}</td>`+
-      `<td class="num">${(+r.amount||0).toFixed(2)}</td>`+
-      `<td><select data-l1>${TAX.map(t=>`<option ${t===e.l1?'selected':''}>${t}</option>`).join('')}</select></td>`+
-      `<td><input data-l2 value="${escA(e.l2)}" placeholder="子分类"></td>`+
-      `<td><span class="conf ${low?'low':''} ${ai?'ai':''}">${r.confidence||''}</span></td></tr>`;
-  }).join('') || '<tr><td colspan="9" class="hint">无记录</td></tr>';
-  if(xs.length>800) $('#tbody').insertAdjacentHTML('beforeend',`<tr><td colspan="9" class="hint">仅显示前 800 行（共 ${xs.length}）</td></tr>`);
   $('#selinfo').textContent=`已选 ${SEL.size}`;
   $('#bulkapply').disabled = SEL.size===0;
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on', t.getAttribute('data-tab')===TAB));
+  // 商户面板
+  const g={}; xs.forEach(r=>{const n=r.counterparty||'（空）';(g[n]=g[n]||[]).push(r);});
+  const arr=Object.entries(g).sort((a,b)=>b[1].length-a[1].length).slice(0,200);
+  $('#merch').innerHTML = arr.map(([n,rs])=>{
+    const cur=eff(rs[0]); const opts=TAX.map(t=>`<option ${t===cur.l1?'selected':''}>${t}</option>`).join('');
+    const hb = rs.some(isHB)?' <span class="tag hb">红包</span>':'';
+    return `<div class="m"><div class="top"><span class="nm">${esc(n)}${hb}</span><span class="ct">${rs.length} 条</span></div><select data-merch="${escA(n)}">${opts}</select></div>`;
+  }).join('') || '<div class="hint">当前条件下无记录</div>';
+  // 表格
+  $('#tbody').innerHTML = xs.slice(0,600).map((r)=>{
+    const e=eff(r); const low=(+r.confidence||0)<0.6; const ai=(r.classify_by||'').indexOf('ai')===0;
+    const k=key(r); const t=curType(r);
+    return `<tr data-k="${escA(k)}" class="${e.done?'changed':''} ${r.needs_review!=='1'?'done':''} ${SEL.has(k)?'sel':''}">`+
+      `<td><input type="checkbox" data-sel="${escA(k)}" ${SEL.has(k)?'checked':''}></td>`+
+      `<td>${(r.datetime||'').slice(0,16)}</td><td>${esc(r.source)}</td>`+
+      `<td><span class="tag ${t==='income'?'inc':t==='expense'?'exp':'neu'}">${TYPEN[t]||t}</span>${isHB(r)?' <span class="tag hb">红包</span>':''}</td>`+
+      `<td>${esc(r.counterparty)}</td><td title="${escA(r.note)}">${esc((r.note||'').slice(0,14))}</td>`+
+      `<td class="num">${(+r.amount||0).toFixed(2)}</td>`+
+      `<td><select data-l1>${TAX.map(t2=>`<option ${t2===e.l1?'selected':''}>${t2}</option>`).join('')}</select></td>`+
+      `<td><input data-l2 value="${escA(e.l2)}" placeholder="子分类"></td>`+
+      `<td><span class="conf ${low?'low':''} ${ai?'ai':''}">${r.confidence||''}</span></td></tr>`;
+  }).join('') || '<tr><td colspan="10" class="hint">无记录</td></tr>';
+  if(xs.length>600) $('#tbody').insertAdjacentHTML('beforeend',`<tr><td colspan="10" class="hint">仅显示前 600 行（共 ${xs.length}）</td></tr>`);
   persist();
 }
 function esc(s){return (s??'').toString().replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
 function escA(s){return (s??'').toString().replace(/"/g,'&quot;');}
 function setRow(k,l1,l2){ CORR[k]={l1,l2:l2||''}; persist(); }
-function persist(){ localStorage.setItem('billkit_corr',JSON.stringify(CORR)); }
+function persist(){ try{localStorage.setItem('billkit_corr',JSON.stringify(CORR));}catch(e){} }
 
+document.addEventListener('click',e=>{
+  const tab=e.target.closest('.tab'); if(tab){ TAB=tab.getAttribute('data-tab'); render(); }
+});
 document.addEventListener('change',e=>{
-  // 商户整户套用
   const sel=e.target.closest('select[data-merch]');
   if(sel){ const name=sel.getAttribute('data-merch'); const l1=sel.value;
-    RAW.forEach(r=>{ if((r.counterparty||'（空）')===name) setRow(key(r),l1,''); }); render(); return; }
-  // 勾选
+    RAW.forEach(r=>{ if((r.counterparty||'（空）')===name) setRow(key(r),l1,''); }); renderOverview(); render(); return; }
   if(e.target.matches('[data-sel]')){ const k=e.target.getAttribute('data-sel'); if(e.target.checked) SEL.add(k); else SEL.delete(k); $('#selinfo').textContent=`已选 ${SEL.size}`; $('#bulkapply').disabled=SEL.size===0; e.target.closest('tr').classList.toggle('sel',e.target.checked); return; }
-  // 行内改分类
   const tr=e.target.closest('tr[data-k]');
-  if(tr){ const k=tr.getAttribute('data-k'); const l1=tr.querySelector('[data-l1]').value; const l2=tr.querySelector('[data-l2]').value; setRow(k,l1,l2); render(); }
+  if(tr){ const k=tr.getAttribute('data-k'); const l1=tr.querySelector('[data-l1]').value; const l2=tr.querySelector('[data-l2]').value; setRow(k,l1,l2); renderOverview(); render(); }
 });
 document.addEventListener('input',e=>{
   const inp=e.target.closest('input[data-l2]'); if(!inp) return;
   const tr=inp.closest('tr[data-k]'); const k=tr.getAttribute('data-k'); const l1=tr.querySelector('[data-l1]').value; setRow(k,l1,inp.value);
 });
-$('#selAll').addEventListener('change',e=>{
-  const xs=filtered().slice(0,800);
-  if(e.target.checked) xs.forEach(r=>SEL.add(key(r))); else SEL.clear();
-  render();
+$('#selAll').addEventListener('change',e=>{ const xs=filtered().slice(0,600); if(e.target.checked) xs.forEach(r=>SEL.add(key(r))); else SEL.clear(); render(); });
+$('#bulkapply').addEventListener('click',()=>{ const l1=$('#bulkcat').value; SEL.forEach(k=>{ CORR[k]={l1,l2:''}; }); SEL.clear(); renderOverview(); render(); });
+$('#hbrauto').addEventListener('click',()=>{
+  const rows=filtered(); let n=0;
+  rows.forEach(r=>{ if(!isHB(r)) return; const txt=(r.category||'')+' '+(r.note||''); const t=curType(r); let l1='人情往来',l2='红包';
+    if(txt.indexOf('退款')>=0){l1='退款/冲正';l2='红包退款';}
+    else if(t==='income'){l1='收入';}
+    setRow(key(r),l1,l2); n++;
+  });
+  if(n) renderOverview(); render();
 });
-$('#bulkapply').addEventListener('click',()=>{
-  const l1=$('#bulkcat').value;
-  SEL.forEach(k=>{ CORR[k]={l1,l2:''}; });
-  SEL.clear(); render();
-});
-['#fsrc','#fsearch','#fonly','#fsort'].forEach(s=>$(s).addEventListener('input',render));
+['#fsrc','#fsearch','#fsort'].forEach(s=>$(s).addEventListener('input',render));
 $('#file').addEventListener('change',ev=>{const f=ev.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>load(rd.result);rd.readAsText(f,'utf-8');});
 $('#export').addEventListener('click',()=>{
   const out=[COLS.join(',')];
@@ -180,19 +231,23 @@ $('#export').addEventListener('click',()=>{
   download('classified_corrected.csv', out.join('\r\n'));
 });
 $('#kbexport').addEventListener('click',()=>{
-  // 把复核确认按对手方汇总成可移植知识库（供 billkit --knowledge / learn 使用）
   const tally={};
   RAW.forEach(r=>{const c=CORR[key(r)]; if(!c) return; const cp=(r.counterparty||'').trim(); if(!cp) return;
     const k=cp+'\u0001'+c.l1+'\u0001'+(c.l2||''); tally[k]=(tally[k]||0)+1;});
   const bycp={};
   Object.keys(tally).forEach(k=>{const p=k.split('\u0001'); (bycp[p[0]]=bycp[p[0]]||[]).push({l1:p[1],l2:p[2],n:tally[k]});});
   const merchants={};
-  Object.keys(bycp).forEach(cp=>{const arr=bycp[cp].sort((a,b)=>b.n-a.n);
-    merchants[cp]={l1:arr[0].l1,l2:arr[0].l2,count:arr.reduce((s,x)=>s+x.n,0)};});
+  Object.keys(bycp).forEach(cp=>{const arr=bycp[cp].sort((a,b)=>b.n-a.n); merchants[cp]={l1:arr[0].l1,l2:arr[0].l2,count:arr.reduce((s,x)=>s+x.n,0)};});
   download('knowledge.json', JSON.stringify({version:1,merchants:merchants},null,1));
 });
 function cell(v){v=(v??'').toString();return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}
 function download(name,text){const b=new Blob([text],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();}
+
+window.addEventListener('DOMContentLoaded',()=>{
+  const p=new URLSearchParams(location.search); const d=p.get('data');
+  if(window.__EMBED_DATA__){ load(window.__EMBED_DATA__); }
+  else if(d){ fetch(d).then(r=>r.text()).then(t=>load(t)).catch(()=>{}); }
+});
 </script>
 </body>
 </html>

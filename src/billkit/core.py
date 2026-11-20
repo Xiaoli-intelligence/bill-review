@@ -141,9 +141,12 @@ def classify_rows(rows, knowledge=None):
         elif cat in PRECISE:
             L1, L2 = PRECISE[cat]; conf = 0.95; by = 'cat'
         elif '退款' in cat:
-            hit = kw_lookup(cat)
-            if hit: L1, L2 = hit[0], '退款'; conf = 0.8; by = 'refund'
-            else: L1, L2 = '退款/冲正', None; conf = 0.6; by = 'refund'
+            if '红包' in cat or '红包' in cp:
+                L1, L2 = '退款/冲正', '红包退款'; conf = 0.85; by = 'refund'
+            else:
+                hit = kw_lookup(cat)
+                if hit: L1, L2 = hit[0], '退款'; conf = 0.8; by = 'refund'
+                else: L1, L2 = '退款/冲正', None; conf = 0.6; by = 'refund'
         elif cat in TRANSFER or t == 'neutral':
             L1 = '转账还款'; L2 = TRANSFER.get(cat, '账户互转'); conf = 0.85; by = 'transfer'
         elif cat in INVEST:

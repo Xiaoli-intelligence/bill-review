@@ -28,6 +28,8 @@ billkit export  --classified build/classified.csv --out build/ --targets firefly
 billkit learn   --from classified_corrected.csv --knowledge build/knowledge.json
 billkit ai      --provider openai --classified build/classified.csv --out build/classified.csv
 billkit diff    build/older/batch.json build/batch.json
+# 生成可双击打开的本地复核台（含收支概览 / 待复核 / 红包）
+python3 scripts/make_review.py --input 微信.xlsx 支付宝.csv --out build/review_live.html --open
 ```
 
 ## 目录（canonical layout）
