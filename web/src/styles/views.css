@@ -40,3 +40,15 @@ button.danger:hover { background: rgba(179,38,30,.06); border-color: var(--exp);
 @media (max-width: 520px) {
   .kpis { grid-template-columns: 1fr; }
 }
+
+/* P3 · 克制的状态过渡（数据工具：只在 hover/active 给反馈，不做装饰动效） */
+.chip, button, .card, tbody tr, .item { transition: background-color .14s ease, border-color .14s ease, color .14s ease, transform .1s ease; }
+button:active { transform: scale(.98); }
+tbody tr:hover { box-shadow: inset 2px 0 0 0 var(--primary); }
+
+/* P3 · 尊重减少动效偏好：去掉位移/回弹，仅保留颜色类变化 */
+@media (prefers-reduced-motion: reduce) {
+  * { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+  button:active { transform: none; }
+  .side { transition: none; }
+}
