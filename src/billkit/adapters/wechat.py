@@ -4,7 +4,7 @@
 真实导出：文件顶部有多行说明，表头行含「交易时间」「交易对方」「收/支」等，
 列名近似：交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注。
 """
-from .base import norm_dt, parse_amount, map_type, original
+from .base import norm_dt, parse_amount, map_type, original, valid_dt
 
 SOURCE = 'wechat'
 
@@ -29,7 +29,7 @@ def parse(rows):
     out = []
     for r in rows:
         dt = norm_dt(_pick(r, '交易时间', '时间'))
-        if not dt:
+        if not valid_dt(dt):
             continue
         tb = _pick(r, '收/支', '收支')
         cat = _pick(r, '交易类型', '类型')

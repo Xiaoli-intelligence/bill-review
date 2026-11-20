@@ -1,0 +1,14 @@
+{
+  "header_row": 0,
+  "amount_mode": "signed",
+  "columns": {
+    "date": "日期",
+    "amount": "金额",
+    "counterparty": "对方",
+    "category": "摘要",
+    "note": "备注"
+  },
+  "defaults": {
+    "source": "statement"
+  }
+}

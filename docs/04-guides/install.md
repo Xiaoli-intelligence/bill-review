@@ -3,7 +3,7 @@
 > 状态：Active · 最后核验：2026-11-20
 
 - Python 3.9+
-- 核心零第三方依赖；导出 xlsx 需 `openpyxl`（通过 extras 安装）
+- 核心零第三方依赖；解析银行 **xlsx**、导出木木 **xlsx** 需 `openpyxl`（`pip install -e '.[xlsx]'`）
 - 前端零依赖，直接浏览器打开 `web/*.html`
 
 ```bash

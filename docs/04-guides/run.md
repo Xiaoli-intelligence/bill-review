@@ -27,6 +27,10 @@ billkit diff build/older/batch.json build/batch.json
 billkit all --input data/账单.csv --out build/ --profile profiles/bill.json
 # 跨渠道去重（同时间/金额/类型/对手方保留首现）
 billkit all --input data/账单.csv --out build/ --dedupe
+# 直接吃银行原始导出（工行/招行 xlsx，自动识别表头）
+billkit all --input data/工商银行历史明细.xlsx --out build/
+# 非账单：列映射配置
+billkit all --input data/对账单.csv --out build/ --mapping profiles/statement.mapping.json
 
 # 复核后沉淀知识库（下一批自动率上升）
 billkit learn --from classified_corrected.csv --knowledge build/knowledge.json

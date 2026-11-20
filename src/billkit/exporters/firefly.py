@@ -14,3 +14,31 @@ def run(rows, outdir):
             w.writerow([(r.get('datetime') or '')[:10], '%.2f' % float(r.get('amount') or 0),
                         r.get('counterparty') or r.get('purpose_l2') or '', r.get('purpose_l1'), r.get('account'), '', mt])
     return OUTPUT
+
+
+VALID_TYPES = {'withdrawal', 'deposit', 'transfer'}
+REQUIRED_COLS = ['date', 'amount', 'description', 'type']
+
+
+def validate_csv(path):
+    """校验 Firefly III 导入 CSV 契约，返回 (fieldnames, issues)。"""
+    import csv as _csv
+    import re as _re
+    with open(path, encoding='utf-8-sig') as f:
+        reader = _csv.DictReader(f)
+        fields = reader.fieldnames or []
+        rows = list(reader)
+    issues = []
+    for c in REQUIRED_COLS:
+        if c not in fields:
+            issues.append('缺列: ' + c)
+    for i, r in enumerate(rows, 1):
+        if not _re.match(r'^\d{4}-\d{2}-\d{2}$', (r.get('date') or '').strip()):
+            issues.append('第%d行日期非法: %r' % (i, r.get('date')))
+        try:
+            float(r.get('amount') or '')
+        except Exception:
+            issues.append('第%d行金额非法: %r' % (i, r.get('amount')))
+        if (r.get('type') or '') not in VALID_TYPES:
+            issues.append('第%d行类型非法: %r' % (i, r.get('type')))
+    return fields, rows, issues

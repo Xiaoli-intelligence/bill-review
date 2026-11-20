@@ -6,7 +6,7 @@
 在 `src/billkit/core.py` 的 `KW` / `PRECISE` 加规则，往 `sample/` 补合成用例。
 
 ## 新增账单来源（适配器）
-在 `src/billkit/adapters/` 下加一个模块，暴露：
+已有：`icbc` / `cmb` / `wechat` / `alipay` / `generic` / `mapping`。新增时在 `src/billkit/adapters/` 下加一个模块，暴露：
 
 ```python
 SOURCE = 'xxx'                      # 来源标识

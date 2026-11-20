@@ -16,6 +16,7 @@
 | 分类→复核→导出怎么走 | [复核闭环](02-workflow/review-loop.md) |
 | 输入输出字段 | [字段规范](03-reference/schema.md) |
 | 导出到 木木/Firefly/beancount | [导出目标映射](03-reference/export-targets.md) |
+| Firefly 导入与联调 | [Firefly 导入](03-reference/firefly-import.md) |
 | 安装 / 运行 / 参与贡献 | [操作指南](04-guides/install.md) |
 | 项目实现记录 | [项目记录](05-project/README.md) |
 | 项目记忆（工作原则/产品原则/决策） | [记忆体系](06-memory/README.md) |

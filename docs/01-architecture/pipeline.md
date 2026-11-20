@@ -33,5 +33,7 @@ billkit 把"一次导入"当成**一等公民（batch）**，整条流水线围�
 
 ## 上游入口现状
 
-- 已内置解析器：`wechat`、`alipay`（表头指纹自动识别）与 `generic`（已规范化 CSV，含 `source/datetime/amount/type/counterparty`）。
-- 招行 / 工行的**原始导出**尚未内置解析器：先用规范化 CSV 走 `generic`，或按上述契约贡献适配器。
+- 已内置解析器（表头指纹自动识别，支持 xlsx / CSV，CSV 自动 UTF-8/GBK）：`icbc`（工行）、`cmb`（招行）、`wechat`（微信 xlsx）、`alipay`（支付宝 GBK CSV）、`generic`（已规范化 CSV）。
+- 直接用各家**原始导出**即可：`billkit all --input 工商银行历史明细.xlsx --out build/`。
+- 非账单/任意表头：用 `--mapping profiles/statement.mapping.json` 走列映射适配器（见 `profiles/statement.example.json`）。
+- 银行原始 PDF 不在解析范围：请用官方导出的 xlsx / CSV。

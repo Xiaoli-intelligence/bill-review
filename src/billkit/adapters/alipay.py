@@ -3,7 +3,7 @@
 
 导出表头近似：交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注。
 """
-from .base import norm_dt, parse_amount, map_type, original
+from .base import norm_dt, parse_amount, map_type, original, valid_dt
 
 SOURCE = 'alipay'
 
@@ -27,7 +27,7 @@ def parse(rows):
     out = []
     for r in rows:
         dt = norm_dt(_pick(r, '交易时间', '时间'))
-        if not dt:
+        if not valid_dt(dt):
             continue
         tb = _pick(r, '收/支', '收支')
         cat = _pick(r, '交易分类', '类型')

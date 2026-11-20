@@ -32,6 +32,8 @@
 | 真实账单归属 | 只在 `data/`，绝不入库 | `.gitignore` 排除 `data/` `build/` `*.real.csv` |
 
 > 易变的真实数据规模不写死在此，运行时看 `build/stats.json` 或 `.local/` 笔记。
+>
+> 真实原始导出已跑通（数据仅本地、不入库）：微信 xlsx 2238 条 / 支付宝 GBK CSV 1031 / 工行 xlsx 512（单文件）/ 招行 xlsx 333；复跑见 `.local/handoff.md`。
 
 ## 3. 单一事实源 / 文件地图
 

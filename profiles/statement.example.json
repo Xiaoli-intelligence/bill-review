@@ -1,0 +1,6 @@
+{
+  "name": "statement-mapping",
+  "targets": ["review", "firefly"],
+  "mapping": "profiles/statement.mapping.json",
+  "note": "非账单示例：用列映射适配器读任意对账单/发票 CSV，复用同一批处理引擎；完整非账单 taxonomy 属后续扩张。"
+}

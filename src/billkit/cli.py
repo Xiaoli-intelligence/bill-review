@@ -30,9 +30,17 @@ def _emit_json_or_human(obj, human_lines):
             print(line)
 
 
-def _load_input(path):
-    """返回 (source, normalized_rows)。自动识别已规范化 CSV 或微信/支付宝原始导出。"""
-    return adapters.load_file(path)
+def _load_input(path, mapping=None):
+    """返回 (source, normalized_rows)。自动识别来源，或用 mapping 配置走列映射适配器。"""
+    return adapters.load_file(path, mapping=mapping)
+
+
+def _mapping(ns):
+    mp = getattr(ns, 'mapping', None)
+    if not mp:
+        return None
+    with open(mp, encoding='utf-8') as f:
+        return json.load(f)
 
 
 def build_parser():
@@ -42,6 +50,7 @@ def build_parser():
 
     d = sub.add_parser('detect', help='识别输入格式并预览规范化结果')
     d.add_argument('--input', required=True)
+    d.add_argument('--mapping', default=None, help='列映射配置 json（非账单数据）')
     d.add_argument('--json', action='store_true')
 
     c = sub.add_parser('classify', help='分类并输出 classified.csv')
@@ -50,6 +59,7 @@ def build_parser():
     c.add_argument('--knowledge', default=None)
     c.add_argument('--profile', default=None, help='运行配置包 json（提供默认 targets/knowledge）')
     c.add_argument('--dedupe', action='store_true', help='跨渠道去重（同时间/金额/类型/对手方保留首现）')
+    c.add_argument('--mapping', default=None, help='列映射配置 json（非账单数据）')
     c.add_argument('--json', action='store_true')
 
     e = sub.add_parser('export', help='从 classified.csv 生成多目标导出')
@@ -65,6 +75,7 @@ def build_parser():
     a.add_argument('--knowledge', default=None)
     a.add_argument('--profile', default=None, help='运行配置包 json（提供默认 targets/knowledge）')
     a.add_argument('--dedupe', action='store_true', help='跨渠道去重（同时间/金额/类型/对手方保留首现）')
+    a.add_argument('--mapping', default=None, help='列映射配置 json（非账单数据）')
     a.add_argument('--targets', default=None)
     a.add_argument('--incremental', default=None, help='上一批 batch.json，仅处理其窗口之后的新数据')
     a.add_argument('--no-batch', action='store_true', help='不写 batch.json 清单')
@@ -103,6 +114,8 @@ def _apply_profile(ns):
         ns.targets = ','.join(t) if isinstance(t, list) else str(t)
     if not getattr(ns, 'knowledge', None) and prof.get('knowledge'):
         ns.knowledge = prof['knowledge']
+    if not getattr(ns, 'mapping', None) and prof.get('mapping'):
+        ns.mapping = prof['mapping']
 
 
 def dispatch(ns):
@@ -111,14 +124,14 @@ def dispatch(ns):
     if ns.cmd == 'version':
         print('billkit ' + __version__); return 0
     if ns.cmd == 'detect':
-        source, rows = _load_input(ns.input)
+        source, rows = _load_input(ns.input, _mapping(ns))
         obj = {'_json': ns.json, 'ok': True, 'source': source, 'rows': len(rows),
                'sample': rows[:3]}
         _emit_json_or_human(obj, ['来源: %s' % source, '条数: %d' % len(rows),
                                   '示例: ' + json.dumps(rows[:1], ensure_ascii=False)])
         return 0
     if ns.cmd == 'classify':
-        source, rows = _load_input(ns.input)
+        source, rows = _load_input(ns.input, _mapping(ns))
         dup = 0
         if getattr(ns, 'dedupe', False):
             rows, dup = dedupe_rows(rows)
@@ -179,7 +192,7 @@ def dispatch(ns):
 
 
 def _cmd_all(ns):
-    source, rows = _load_input(ns.input)
+    source, rows = _load_input(ns.input, _mapping(ns))
     inc = None
     if ns.incremental:
         prior = batchmod.read_manifest(ns.incremental)

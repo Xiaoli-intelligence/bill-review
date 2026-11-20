@@ -15,6 +15,10 @@ from billkit import core, adapters, knowledge, batch, exporters, cli  # noqa: E4
 SAMPLE = os.path.join(ROOT, 'sample', 'ledger.sample.csv')
 WECHAT_RAW = os.path.join(ROOT, 'sample', 'raw', 'wechat.raw.csv')
 ALIPAY_RAW = os.path.join(ROOT, 'sample', 'raw', 'alipay.raw.csv')
+ICBC_RAW = os.path.join(ROOT, 'sample', 'raw', 'icbc.raw.csv')
+CMB_RAW = os.path.join(ROOT, 'sample', 'raw', 'cmb.raw.csv')
+STATEMENT_RAW = os.path.join(ROOT, 'sample', 'raw', 'statement.raw.csv')
+STATEMENT_MAPPING = os.path.join(ROOT, 'profiles', 'statement.mapping.json')
 
 
 def _run_cli(args):
@@ -148,10 +152,92 @@ def test_cli_exit_codes():
     assert r2.returncode == 2, (r2.returncode, r2.stderr)
 
 
+def test_icbc_adapter_csv():
+    source, rows = adapters.load_file(ICBC_RAW)
+    assert source == 'icbc', source
+    assert len(rows) == 3, len(rows)
+    assert rows[0]['type'] == 'expense' and rows[0]['amount'] == '12.10', rows[0]
+    assert rows[1]['type'] == 'income' and rows[1]['amount'] == '4560.00', rows[1]
+    assert rows[2]['amount'] == '49.78'
+
+
+def test_cmb_adapter_csv():
+    source, rows = adapters.load_file(CMB_RAW)
+    assert source == 'cmb', source
+    assert len(rows) == 3, len(rows)   # 中英双表头：英文表头行被跳过
+    assert rows[0]['type'] == 'income' and rows[0]['amount'] == '100.00', rows[0]
+    assert rows[1]['type'] == 'expense' and rows[1]['amount'] == '25.50', rows[1]
+    assert rows[2]['amount'] == '2000.00'
+
+
+def test_excel_roundtrip():
+    import openpyxl
+    d = tempfile.mkdtemp(prefix='billkit_xlsx_')
+    p = os.path.join(d, 'icbc.xlsx')
+    wb = openpyxl.Workbook(); ws = wb.active
+    ws.append(['中国工商银行借记账户历史明细（电子版）'])
+    ws.append(['交易日期', '账号', '储种', '序号', '币种', '钞汇', '摘要', '地区', '', '收入/支出金额', '余额', '对方户名', '对方账号', '', '渠道'])
+    ws.append(['2025-06-04 13:29:32', 'x', '活期', '0', '人民币', '钞', '消费', '200', '', '-8.80', '100.0', '某商户', '1', '', '快捷支付'])
+    ws.append(['2025-06-05 09:00:00', 'x', '活期', '0', '人民币', '钞', '他行汇入', '200', '', '1000.0', '1100.0', '某公司', '2', '', '其他'])
+    wb.save(p)
+    source, rows = adapters.load_file(p)
+    assert source == 'icbc', source
+    assert len(rows) == 2, len(rows)
+    assert rows[0]['type'] == 'expense' and rows[0]['amount'] == '8.80', rows[0]
+    assert rows[1]['type'] == 'income' and rows[1]['amount'] == '1000.00', rows[1]
+
+
+def test_gbk_alipay():
+    d = tempfile.mkdtemp(prefix='billkit_gbk_')
+    p = os.path.join(d, 'ali.csv')
+    text = ('导出信息：\n共2笔记录\n'
+            '交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注,\n'
+            '2025-06-03 10:00:00,餐饮美食,星巴克,x,拿铁,支出,32.00,余额宝,交易成功,A1,B1,\n'
+            '2025-06-04 11:00:00,收入,某公司,x,工资,收入,8000.00,余额,交易成功,A2,B2,\n')
+    with open(p, 'wb') as f:
+        f.write(text.encode('gbk'))
+    source, rows = adapters.load_file(p)
+    assert source == 'alipay', source
+    assert len(rows) == 2, len(rows)
+    assert rows[1]['type'] == 'income' and rows[1]['amount'] == '8000.00', rows[1]
+
+
+def test_mapping_adapter():
+    with open(STATEMENT_MAPPING, encoding='utf-8') as f:
+        mapping = json.load(f)
+    source, rows = adapters.load_file(STATEMENT_RAW, mapping=mapping)
+    assert source == 'mapping', source
+    assert len(rows) == 3, len(rows)
+    assert rows[0]['type'] == 'income' and rows[0]['amount'] == '120.00', rows[0]
+    assert rows[1]['type'] == 'expense' and rows[1]['amount'] == '45.60', rows[1]
+    assert rows[0]['source'] == 'statement'
+
+
+def test_cli_mapping():
+    out = tempfile.mkdtemp(prefix='billkit_mapcli_')
+    r = _run_cli(['all', '--input', STATEMENT_RAW, '--out', out, '--mapping', STATEMENT_MAPPING,
+                  '--targets', 'firefly', '--json'])
+    assert r.returncode == 0, r.stderr
+    d = json.loads(r.stdout)
+    assert d['source'] == 'mapping' and d['rows'] == 3, d
+
+
+def test_firefly_conformance():
+    from billkit.exporters import firefly
+    out = tempfile.mkdtemp(prefix='billkit_ff_')
+    r = _run_cli(['all', '--input', SAMPLE, '--out', out, '--targets', 'firefly', '--json'])
+    assert r.returncode == 0, r.stderr
+    fields, rows, issues = firefly.validate_csv(os.path.join(out, 'firefly.csv'))
+    assert not issues, issues
+    assert len(rows) > 0 and 'date' in fields, fields
+
+
 def main():
     tests = [test_sample_all, test_generic_adapter, test_wechat_adapter, test_alipay_adapter,
              test_knowledge_compounding, test_batch_idempotent_and_diff, test_incremental_filter,
-             test_dedupe, test_export_targets, test_profile_targets, test_cli_exit_codes]
+             test_dedupe, test_export_targets, test_profile_targets, test_cli_exit_codes,
+             test_icbc_adapter_csv, test_cmb_adapter_csv, test_excel_roundtrip, test_gbk_alipay,
+             test_mapping_adapter, test_cli_mapping, test_firefly_conformance]
     passed = 0
     for t in tests:
         t()

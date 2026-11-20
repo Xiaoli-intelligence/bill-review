@@ -32,10 +32,14 @@ purpose_l1 / purpose_l2 / confidence / classify_by / needs_review / account（�
 ## 输入来源（适配器）
 `billkit` 按表头指纹自动识别输入格式（见 `src/billkit/adapters/`）：
 
-| 来源 | 识别特征 | 说明 |
-| --- | --- | --- |
-| `wechat` | 含「交易时间 / 交易对方 / 收·支」且带「交易类型 / 商户单号」等 | 微信支付账单明细，可含前导说明行 |
-| `alipay` | 含「交易时间 / 交易对方 / 收·支」且带「交易分类 / 商品说明 / 交易订单号」 | 支付宝账单 |
-| `generic` | 含标准列 `source / datetime / amount / type / counterparty` | 已规范化 CSV（招行/工行等先整理成此格式） |
+| 来源 | 识别特征 | 文件形态 | 说明 |
+| --- | --- | --- | --- |
+| `icbc` | 含「交易日期 / 摘要 / 对方户名（或收入支出金额）」 | xlsx / CSV | 工商银行借记账户历史明细，`收入/支出金额` 带符号 |
+| `cmb` | 含「记账日期 / 交易金额 / 联机余额」 | xlsx / CSV | 招商银行交易流水，中英双表头，金额带符号 |
+| `wechat` | 含「交易时间 / 交易对方 / 收·支」且带「交易类型 / 商户单号」等 | xlsx / CSV | 微信支付账单明细，可含前导说明行 |
+| `alipay` | 含「交易时间 / 交易对方 / 收·支」且带「交易分类 / 商品说明 / 交易订单号」 | CSV（GBK/UTF-8） | 支付宝账单，可含前导说明行 |
+| `generic` | 含标准列 `source / datetime / amount / type / counterparty` | CSV | 已规范化账本 |
+| `mapping` | 由 `--mapping` 配置指定列映射 | CSV / xlsx | 非账单/任意表头，列映射适配器 |
 
+CSV 自动尝试 UTF-8 / GBK 解码；xlsx 需要 `openpyxl`（`pip install -e '.[xlsx]'`）。
 适配器契约：`SOURCE / detect(headers)->bool / parse(rows)->规范化行`。新增来源只需加一个模块 + 一组合成样本 + golden 测试。
