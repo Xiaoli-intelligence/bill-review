@@ -36,6 +36,8 @@ function loadJSON(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v
 function saveJSON(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
 let PREFS = loadJSON(PKEY,{});
 let SAVED_VIEWS = loadJSON(VKEY,[]);
+const RULE_KEY='billkit_wb_rules_v1:'+((WB.meta&&WB.meta.generated_at)||'demo');
+let MAPPING_RULES = loadJSON(RULE_KEY,[]);
 
 /* ---------- 分类：基础 TAX ∪ 自定义（持久化在 localStorage） ---------- */
 const TAX_L1_CUSTOM_KEY='billkit_wb_tax_l1_custom';
@@ -205,12 +207,38 @@ function saveAsView(name){
   SAVED_VIEWS.push(v);saveJSON(VKEY,SAVED_VIEWS);S.viewId=v.id;
   alert('已另存视图：'+v.name);
 }
+function curView(){return allViews().find(x=>x.id===S.viewId)||null;}
+function isUserView(id){return String(id||'').indexOf('u_')===0;}
+function renameView(){
+  const v=curView(); if(!v){alert('先选一个视图');return;}
+  const n=prompt('新视图名',v.name||''); if(!n)return; const nm=n.trim(); if(!nm)return;
+  if(isUserView(v.id)){v.name=nm;saveJSON(VKEY,SAVED_VIEWS);}
+  else{const nv=currentViewObj();nv.id='u_'+Date.now();nv.name=nm;SAVED_VIEWS.push(nv);saveJSON(VKEY,SAVED_VIEWS);S.viewId=nv.id;}
+  render();
+}
+function overwriteView(){
+  const v=curView(); if(!v){alert('先选一个视图');return;}
+  const cur=currentViewObj();
+  if(isUserView(v.id)){Object.assign(v,{filters:cur.filters,sorts:cur.sorts,groupings:cur.groupings,hiddenFields:cur.hiddenFields,conjunction:cur.conjunction});saveJSON(VKEY,SAVED_VIEWS);}
+  else{const nv=cur;nv.id='u_'+Date.now();nv.name=(v.name||'视图')+'（副本）';SAVED_VIEWS.push(nv);saveJSON(VKEY,SAVED_VIEWS);S.viewId=nv.id;}
+  alert('已覆盖保存');render();
+}
+function deleteView(){
+  const v=curView(); if(!v)return;
+  if(!isUserView(v.id)){alert('内置视图不可删除，可另存后修改');return;}
+  if(!confirm('删除视图「'+(v.name||'')+'」？'))return;
+  SAVED_VIEWS=SAVED_VIEWS.filter(x=>x.id!==v.id);saveJSON(VKEY,SAVED_VIEWS);
+  S.viewId='all';loadView('all');render();
+}
+function setDefaultView(){PREFS.defaultView=S.viewId;saveJSON(PKEY,PREFS);alert('已设为默认视图');}
+function exportViews(){download('billkit_views.json',JSON.stringify({version:1,views:SAVED_VIEWS},null,1),'application/json');}
+function importViews(){const inp=document.createElement('input');inp.type='file';inp.accept='.json';inp.onchange=()=>{const f=inp.files&&inp.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const o=JSON.parse(rd.result);const vs=Array.isArray(o)?o:(o.views||[]);let n=0;vs.forEach(v=>{if(!v)return;v.id='u_'+String(v.id||Date.now()).replace(/^u_/,'');if(!SAVED_VIEWS.some(x=>x.id===v.id)){SAVED_VIEWS.push(v);n++;}});saveJSON(VKEY,SAVED_VIEWS);alert('已导入 '+n+' 个视图');render();}catch(e){alert('JSON 解析失败');}};rd.readAsText(f);};inp.click();}
 
 /* ---------- 导航 ---------- */
 /* 侧栏三级信息架构：一级=分类，二级=菜单（沿用现有 route），页面内多视图用页内 Tab */
 const NAV=[
   {group:'总览',items:[['dashboard','经营总览','▦'],['inbox','待办提醒','☑']]},
-  {group:'账务',items:[['transactions','交易明细','≡'],['ledger','明细账本','▤'],['ingest','数据导入','⇪'],['batches','批次管理','▤'],['sources','来源映射','⇄']]},
+  {group:'账务',items:[['transactions','交易明细','≡'],['ledger','明细账本','▤'],['ingest','数据导入','⇪'],['batches','批次管理','▤'],['sources','来源映射','⇄'],['mapping','字段/值映射','⇋']]},
   {group:'分析',items:[['reports','报表','▥'],['ai','智能分类','✦'],['rules','商户规则','⌗'],['taxonomy','分类体系','❏']]},
   {group:'导出',items:[['export','台账导出','⇩'],['exports','导出记录','▦']]},
   {group:'设置',items:[['settings','偏好设置','⚙'],['data','数据隐私','🔒']]},
@@ -228,7 +256,7 @@ function render(){
   const r=uq(); S.route=r||'dashboard';
   renderNav();
   const map={dashboard:viewDashboard,inbox:viewInbox,ingest:viewIngest,batches:viewBatches,sources:viewSources,
-    transactions:viewTransactions,ledger:viewLedger,taxonomy:viewTaxonomy,rules:viewRules,ai:viewAI,
+    transactions:viewTransactions,mapping:viewMapping,ledger:viewLedger,taxonomy:viewTaxonomy,rules:viewRules,ai:viewAI,
     reports:viewReports,'reports-structure':viewReportsStructure,'reports-share':viewReportsShare,'reports-cashflow':viewCashflow,'reports-year':viewYear,'reports-accounts':viewAccounts,'reports-anomaly':viewAnomaly,'reports-quality':viewReportsQuality,'reports-budget':viewBudget,
     export:viewExport,exports:viewExports,settings:viewSettings,data:viewData};
   (map[S.route]||viewDashboard)();
@@ -307,6 +335,12 @@ function viewTransactions(){
     ${renderTabs(allViews().map(v=>({id:v.id,name:v.name})),S.viewId,'view')}
     <span class="sep"></span>
     <button class="ghost" id="btnSaveView">另存为视图</button>
+    <button class="ghost" id="btnRenameView">重命名</button>
+    <button class="ghost" id="btnOverwriteView">覆盖</button>
+    <button class="ghost" id="btnDeleteView">删除</button>
+    <button class="ghost" id="btnDefaultView">设默认</button>
+    <button class="ghost" id="btnExportViews">导出视图</button>
+    <button class="ghost" id="btnImportViews">导入视图</button>
     <span class="sep"></span>
     <span class="mini">分组</span>
     <select id="groupSel"><option value="">不分组</option>${FIELDS.filter(f=>f.type==='select'||f.type==='checkbox').map(f=>`<option value="${f.key}" ${S.groupBy===f.key?'selected':''}>${esc(f.label)}</option>`).join('')}</select>
@@ -726,6 +760,89 @@ window.__led=function(k,v){if(k==='l1'){S.ledL1=v;LEDGER_MONTH=null;}else if(k==
 window.__setDate=function(which,v){if(which==='from')S.dateFrom=v;else S.dateTo=v;LEDGER_MONTH=null;render();};
 window.__range=function(kind){const now=new Date(),p=n=>String(n).padStart(2,'0'),fmt=d=>d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());let f='',t='';if(kind==='month'){f=fmt(new Date(now.getFullYear(),now.getMonth(),1));t=fmt(new Date(now.getFullYear(),now.getMonth()+1,0));}else if(kind==='lastmonth'){f=fmt(new Date(now.getFullYear(),now.getMonth()-1,1));t=fmt(new Date(now.getFullYear(),now.getMonth(),0));}else if(kind==='d30'){const a=new Date(now);a.setDate(a.getDate()-29);f=fmt(a);t=fmt(now);}else if(kind==='year'){f=fmt(new Date(now.getFullYear(),0,1));t=fmt(new Date(now.getFullYear(),11,31));}S.dateFrom=f;S.dateTo=t;LEDGER_MONTH=null;render();};
 
+
+/* ---------- 字段/值映射规则（自建，零依赖） ---------- */
+function newRule(){return {id:'r_'+Date.now()+Math.floor(Math.random()*1000),enabled:true,when:{fieldKey:'purpose_l1',operator:'is',value:''},set:{fieldKey:'purpose_l1',value:''}};}
+function ruleActive(r){return !!(r&&r.enabled!==false&&r.when&&r.set&&r.set.fieldKey&&isActiveFilter(r.when));}
+function ruleMatches(row,r){return matchFilter(row,{fieldKey:r.when.fieldKey,operator:r.when.operator,value:r.when.value,value2:r.when.value2,values:r.when.values});}
+function saveRules(){saveJSON(RULE_KEY,MAPPING_RULES);}
+function computeMapping(){
+  const active=MAPPING_RULES.filter(ruleActive);
+  const rows=scopedRows();
+  const perRule={}; MAPPING_RULES.forEach(r=>perRule[r.id]=0);
+  const changed=[]; const unmatchedRows=[]; const samples=[];
+  rows.forEach(row=>{
+    let hit=null;
+    for(let i=0;i<active.length;i++){if(ruleMatches(row,active[i])){hit=active[i];break;}}
+    if(!hit){unmatchedRows.push(row);return;}
+    perRule[hit.id]=(perRule[hit.id]||0)+1;
+    const before=row[hit.set.fieldKey];
+    if(String(before)===String(hit.set.value))return;
+    changed.push({row:row,rule:hit,before:before,after:hit.set.value});
+    if(samples.length<8)samples.push({id:row._id,cp:row.counterparty,field:(FMAP[hit.set.fieldKey]||{}).label||hit.set.fieldKey,before:before,after:hit.set.value});
+  });
+  const hitTotal=Object.keys(perRule).reduce((a,k)=>a+(perRule[k]||0),0);
+  return {active:active,rows:rows,perRule:perRule,changed:changed,unmatchedRows:unmatchedRows,samples:samples,hitTotal:hitTotal};
+}
+function viewMapping(){
+  const m=computeMapping();
+  const fldOpts=sel=>FIELDS.map(f=>`<option value="${f.key}" ${f.key===sel?'selected':''}>${esc(f.label)}</option>`).join('');
+  const ruleRows=MAPPING_RULES.map((r,i)=>{
+    const wf=FMAP[r.when.fieldKey]||FIELDS[0]; const ops=opsFor(wf.type);
+    const valEdit=NO_VALUE[r.when.operator]?'':`<input data-rule-wv="${i}" value="${esc(r.when.value||'')}" placeholder="值" style="width:120px">`;
+    return `<div class="frow" data-rule="${i}">
+      <input type="checkbox" data-rule-en="${i}" ${r.enabled!==false?'checked':''} style="width:auto">
+      <span class="mini">当</span>
+      <select data-rule-wf="${i}">${fldOpts(r.when.fieldKey)}</select>
+      <select data-rule-op="${i}">${ops.map(o=>`<option value="${o[0]}" ${r.when.operator===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select>
+      ${valEdit}
+      <span class="mini">→ 设为</span>
+      <select data-rule-sf="${i}">${fldOpts(r.set.fieldKey||'purpose_l1')}</select>
+      <input data-rule-sv="${i}" value="${esc(r.set.value||'')}" placeholder="目标值" style="width:120px">
+      <button class="ghost" data-rule-del="${i}">删除</button>
+      <span class="mini">命中 ${m.perRule[r.id]||0}</span>
+    </div>`;
+  }).join('')||'<div class="mini" style="padding:6px 0">还没有规则。点「＋ 新增规则」。</div>';
+  const changedRows=m.changed.slice(0,10).map(x=>`<tr><td>${esc(x.row.counterparty||'')}</td><td>${esc((FMAP[x.rule.set.fieldKey]||{}).label||x.rule.set.fieldKey)}</td><td>${esc(x.before||'—')}</td><td><span class="badge b-ok">${esc(x.after)}</span></td></tr>`).join('');
+  const unRows=m.unmatchedRows.slice(0,12).map(r=>`<tr><td>${esc(r.counterparty||'')}</td><td>${esc((r.datetime||'').slice(0,10))}</td><td class="num">${((+r.amount)||0).toFixed(2)}</td><td>${esc(r.purpose_l1||'')}</td></tr>`).join('');
+  $('#topbar').innerHTML=`<h1>字段 / 值映射</h1><div class="grow"></div>
+    <button id="mapAddRule">＋ 新增规则</button>
+    <button id="mapPreview">预览</button>
+    <button class="primary" id="mapApply">应用</button>
+    <button id="mapUndo">撤销</button>
+    <button id="mapExport">导出规则</button><button id="mapImport">导入规则</button>`;
+  $('#view').innerHTML=renderScopeBar()+`
+    <div class="box"><h2>映射规则（按顺序，首条命中生效；作用范围 = 上方日期范围）</h2>${ruleRows}</div>
+    <div class="cards">
+      <div class="card"><div class="k">生效规则</div><div class="v">${m.active.length}</div></div>
+      <div class="card"><div class="k">将变更行数</div><div class="v">${m.changed.length}</div></div>
+      <div class="card"><div class="k">命中但无变化</div><div class="v">${m.hitTotal-m.changed.length}</div></div>
+      <div class="card"><div class="k">未命中</div><div class="v" style="color:var(--warn)">${m.unmatchedRows.length}</div></div>
+    </div>
+    <div class="box"><h2>变更示例（前 10）</h2><div class="tablewrap"><table>${_thead(['对手方','字段','变更前','变更后'])}<tbody>${changedRows||'<tr><td colspan="4" class="hint">无</td></tr>'}</tbody></table></div></div>
+    <div class="box"><h2>未命中清单（前 12 · 共 ${m.unmatchedRows.length}）</h2><div class="tablewrap"><table>${_thead(['对手方','时间','金额','当前一级'])}<tbody>${unRows||'<tr><td colspan="4" class="hint">全部命中</td></tr>'}</tbody></table></div>
+    <p class="mini">应用前会留快照，可点「撤销」一次性回滚；映射在本地生效，有后端时尽力同步。</p></div>`;
+}
+function mapApply(){
+  const m=computeMapping();
+  if(!m.changed.length){alert('没有可变更的行');return;}
+  window.__MAP_UNDO=ROWS.map(r=>({...r}));
+  m.changed.forEach(x=>{
+    const row=ROWS.find(r=>r._id===x.row._id); if(!row)return;
+    row[x.rule.set.fieldKey]=x.rule.set.value; row.classify_by='rule';
+    const patch={}; patch[x.rule.set.fieldKey]=x.rule.set.value; patch.classify_by='rule';
+    apiPost('/api/rows/'+encodeURIComponent(row._id),patch);
+  });
+  alert('已应用 '+m.changed.length+' 行变更');
+  viewMapping();
+}
+function mapUndo(){
+  if(!window.__MAP_UNDO){alert('没有可撤销的操作');return;}
+  ROWS=window.__MAP_UNDO.map(r=>({...r})); window.__MAP_UNDO=null; alert('已撤销'); viewMapping();
+}
+function mapExport(){download('billkit_mapping_rules.json',JSON.stringify({version:1,rules:MAPPING_RULES},null,1),'application/json');}
+function mapImport(){const inp=document.createElement('input');inp.type='file';inp.accept='.json';inp.onchange=()=>{const f=inp.files&&inp.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const o=JSON.parse(rd.result);const rs=Array.isArray(o)?o:(o.rules||[]);let n=0;rs.forEach(r=>{if(r&&r.when&&r.set){r.id=r.id||('r_'+Date.now()+Math.floor(Math.random()*1000));MAPPING_RULES.push(r);n++;}});saveRules();alert('已导入 '+n+' 条规则');viewMapping();}catch(e){alert('JSON 解析失败');}};rd.readAsText(f);};inp.click();}
+
 /* ---------- 导出 ---------- */
 function viewExport(){
   $('#topbar').innerHTML=`<h1>导出到账本</h1>`;
@@ -788,6 +905,19 @@ document.addEventListener('click',e=>{
   if(t.matches('[data-sort]')){const k=t.dataset.sort;const cur=S.sorts.find(s=>s.fieldKey===k);if(!cur)S.sorts=[{fieldKey:k,direction:'asc'}];else if(cur.direction==='asc')cur.direction='desc';else S.sorts=S.sorts.filter(s=>s.fieldKey!==k);S.page=0;syncHash('push');render();return;}
   if(t.matches('[data-pg]')){S.page=Math.max(0,S.page+ +t.dataset.pg);render();return;}
   if(t.id==='btnSaveView'){const n=prompt('视图名');if(n)saveAsView(n);syncHash('push');render();return;}
+  if(t.id==='btnRenameView'){renameView();return;}
+  if(t.id==='btnOverwriteView'){overwriteView();return;}
+  if(t.id==='btnDeleteView'){deleteView();return;}
+  if(t.id==='btnDefaultView'){setDefaultView();return;}
+  if(t.id==='btnExportViews'){exportViews();return;}
+  if(t.id==='btnImportViews'){importViews();return;}
+  if(t.id==='mapAddRule'){MAPPING_RULES.push(newRule());saveRules();viewMapping();return;}
+  if(t.id==='mapPreview'){viewMapping();return;}
+  if(t.id==='mapApply'){mapApply();return;}
+  if(t.id==='mapUndo'){mapUndo();return;}
+  if(t.id==='mapExport'){mapExport();return;}
+  if(t.id==='mapImport'){mapImport();return;}
+  if(t.matches('[data-rule-del]')){MAPPING_RULES.splice(+t.dataset.ruleDel,1);saveRules();viewMapping();return;}
   if(t.id==='btnExportCsv'){exportCsv();return;}
   if(t.id==='btnExportKb'||t.id==='btnExportKb2'){exportKb();return;}
   if(t.matches('[data-unpick]')){const tr=t.closest('.frow');const sel=tr.querySelector('[data-ve]');const k=sel.dataset.ve.split(':').map(Number);const f=S.groups[k[0]].filters[k[1]];f.values=(f.values||[]).filter(x=>x!==t.dataset.unpick);syncHash('push');render();return;}
@@ -837,6 +967,12 @@ document.addEventListener('change',e=>{
     render(); return;
   }
   if(t.matches('[data-edit]')){const id=t.dataset.id;const r=ROWS.find(x=>x._id===id);if(r){r[t.dataset.edit]=t.value;const patch={};patch[t.dataset.edit]=t.value;apiPost('/api/rows/'+encodeURIComponent(id),patch);}render();return;}
+  if(t.matches('[data-rule-en]')){MAPPING_RULES[+t.dataset.ruleEn].enabled=t.checked;saveRules();viewMapping();return;}
+  if(t.matches('[data-rule-wf]')){const i=+t.dataset.ruleWf;const fld=FMAP[t.value]||FIELDS[0];MAPPING_RULES[i].when.fieldKey=t.value;MAPPING_RULES[i].when.operator=opsFor(fld.type)[0][0];MAPPING_RULES[i].when.value='';saveRules();viewMapping();return;}
+  if(t.matches('[data-rule-op]')){MAPPING_RULES[+t.dataset.ruleOp].when.operator=t.value;saveRules();viewMapping();return;}
+  if(t.matches('[data-rule-sf]')){MAPPING_RULES[+t.dataset.ruleSf].set.fieldKey=t.value;saveRules();viewMapping();return;}
+  if(t.matches('[data-rule-wv]')){MAPPING_RULES[+t.dataset.ruleWv].when.value=t.value;saveRules();return;}
+  if(t.matches('[data-rule-sv]')){MAPPING_RULES[+t.dataset.ruleSv].set.value=t.value;saveRules();return;}
 });
 document.addEventListener('input',e=>{
   const t=e.target;
@@ -883,7 +1019,7 @@ window.addEventListener('popstate',()=>{S.page=0;if(uq()==='transactions')applyT
 /* ---------- 初始化：线上用 SSOS 登录门禁，本地单文件离线直开 ---------- */
 function startApp(){
   ensureEnhanceStyle();
-  S.viewId=uqParams().get('view')||'all';
+  S.viewId=uqParams().get('view')||PREFS.defaultView||'all';
   if(uq()==='transactions')applyTxnQuery();
   else loadView(S.viewId||'all');
   render();

@@ -12,7 +12,7 @@ echo "== web 构建 =="; python3 scripts/make_workbench.py --input sample/ledger
 python3 - "$OUT/workbench.html" <<'PY2'
 import sys
 h=open(sys.argv[1],encoding='utf-8').read()
-assert '<style>' in h and 'viewReportsShare' in h and 'window.__WORKBENCH__=' in h
+assert '<style>' in h and 'viewReportsShare' in h and 'window.__WORKBENCH__=' in h and 'viewMapping' in h
 assert '<!--__STYLE__-->' not in h and '<!--__SCRIPT__-->' not in h
 print('web ok bytes', len(h))
 PY2
@@ -29,7 +29,7 @@ WB=$(mktemp -d); python3 scripts/make_workbench.py --input sample/ledger.sample.
 python3 - "$WB/workbench.html" <<'PY'
 import sys
 h = open(sys.argv[1], encoding='utf-8').read()
-assert 'window.__WORKBENCH__=' in h and 'purpose_l1' in h and len(h) > 1000, 'workbench html invalid'
+assert 'window.__WORKBENCH__=' in h and 'purpose_l1' in h and 'viewMapping' in h and len(h) > 1000, 'workbench html invalid'
 print('workbench ok', len(h), 'bytes')
 PY
 echo "ALL GREEN"
