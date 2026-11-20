@@ -11,6 +11,7 @@ from .merchant_dict import merchant_lookup
 __all__ = [
     "TAXONOMY", "classify_rows", "read_csv", "write_classified", "compute_stats",
     "src_account", "kw_lookup", "dedupe_rows", "cross_source_dedupe",
+    "repair_classification", "is_income_payer", "income_kind", "BANK_REMITTANCE_IN",
 ]
 
 TAXONOMY = ['餐饮','交通出行','购物日用','居住','生活服务','娱乐休闲','医疗健康',
@@ -61,6 +62,44 @@ OWN_TRANSFER = {
     '转入零钱通-来自工商银行(7829)': ('投资理财', '零钱通'), '零钱通转出-到工商银行(7829)': ('投资理财', '零钱通'),
     '转入日利加': ('投资理财', '日利加'), '日利加转出': ('投资理财', '日利加'), '余额宝': ('投资理财', '余额宝'),
 }
+
+# 「语义上一定是入账」的汇款类别：方向由类别名确定（汇入/入账），
+# 但「是不是收入」取决于对手方是谁 —— 只有外部付款方（公司/HR/机构）打进来才算收入。
+# 本人名下账户（同名）、支付平台（财付通/支付宝/网联/银联…）、个人（亲友往来）仍按中性。
+BANK_REMITTANCE_IN = {
+    '他行汇入': '他行汇入',
+    '汇入汇款': '汇入汇款',
+}
+
+# 判断对手方是否为「付款方/收入来源」（公司、HR、机构等）。
+# 排除：本人、支付平台、银行（银行入账多为内部划转/利息，不臆测为收入）。
+_SELF_NAMES = ('邓湘雷',)
+_PLATFORM_KW = ('财付通', '支付宝', '网联', '银联', '汇付', '平安银行电子商务', '微信', '支付科技')
+_ORG_SUFFIX = ('有限公司', '有限责任公司', '公司', '集团', '人力资源', '劳务', '事务所',
+               '工作室', '中心', '厂', '学院', '大学', '研究院', '经营部', '门市部', '商行')
+
+
+def is_income_payer(cp):
+    """对手方是否为外部付款方（打钱给本人）。是→该笔入账应计为收入，而非中性。"""
+    s = (cp or '').strip()
+    if not s:
+        return False
+    if any(x in s for x in _SELF_NAMES):
+        return False
+    if any(x in s for x in _PLATFORM_KW):
+        return False
+    if '银行' in s:
+        return False
+    return any(x in s for x in _ORG_SUFFIX)
+
+
+def income_kind(cp):
+    """外部付款方入账的二级分类：人力/劳务/薪 → 工资；其余公司/机构 → 经营收入。"""
+    s = cp or ''
+    if any(x in s for x in ('人力资源', '劳务', '薪')):
+        return '工资'
+    return '经营收入'
+
 
 KW = [
  ('企鹅共享','生活服务','充电宝'),('顺丰','生活服务','快递'),('多拉打印','生活服务','其他'),('福柜','生活服务','其他'),
@@ -292,16 +331,31 @@ def classify_rows(rows, knowledge=None):
                 else:
                     L1, L2 = '其他', '待分类'; conf = 0.2; by = 'none'
         need = (by == 'none') or (conf < 0.6)
+        force_neutral = False
         if cat in OWN_TRANSFER:
             L1, L2 = OWN_TRANSFER[cat]
             conf = 0.9
             by = 'invest' if L1 == '投资理财' else 'transfer'
             need = False
+            force_neutral = True
+        elif cat in BANK_REMITTANCE_IN:
+            # 「汇入/入账」类：外部付款方打进来 = 收入；本人/平台/个人 = 账户互转或往来款（中性）
+            if is_income_payer(cp):
+                L1, L2 = '收入', income_kind(cp)
+                conf = 0.8
+                by = 'income-source'
+                need = False
+            else:
+                L1, L2 = '转账还款', BANK_REMITTANCE_IN[cat]
+                conf = 0.85
+                by = 'transfer'
+                need = False
+                force_neutral = True
         rr = dict(r)
         rr.update(purpose_l1=L1, purpose_l2=L2 or '', confidence=round(conf, 2),
                   classify_by=by, needs_review='1' if need else '0', amount_abs=amt,
                   account=src_account(r.get('source'), r.get('payment_method')))
-        if cat in OWN_TRANSFER:
+        if force_neutral:
             rr['type'] = 'neutral'
         out.append(rr)
     return out
@@ -335,11 +389,12 @@ def write_classified(rows, outdir):
     return path
 
 
-def cross_source_dedupe(rows, bank=('cmb',), wallet=('wechat', 'alipay'), days=1):
+def cross_source_dedupe(rows, bank=('icbc', 'cmb'), wallet=('wechat', 'alipay'), days=1):
     """跨源去重：微信/支付宝的支付常在同一张银行卡流水里再记一次（卡扣款）。
 
     对每条 bank 行，若存在同金额（绝对值相同）且日期相差 <= days 的 wallet 行，
     则丢弃 bank 行、保留 wallet 行（wallet 有商户/分类明细，信息更全）。
+    收入同理：钱包入账（如经营收款）在银行卡侧常再记一笔「他行汇入」，一并去重。
     返回 (保留行, 丢弃数)。
     """
     from datetime import date
@@ -367,6 +422,34 @@ def cross_source_dedupe(rows, bank=('cmb',), wallet=('wechat', 'alipay'), days=1
                 continue
         kept.append(r)
     return kept, dropped
+
+
+def repair_classification(rows, knowledge=None):
+    """修复已入库/已分类数据里「汇入/入账」类被判成中性的口径错误（幂等，可反复跑）。
+
+    对 category ∈ BANK_REMITTANCE_IN 的行按对手方重判：
+      - 外部付款方（公司/HR/机构）打进来 → 收入（工资 / 经营收入）；
+      - 本人/平台/个人 → 保持中性（账户互转 / 往来款）。
+    返回 (rows, 改动数)。
+    """
+    changed = 0
+    for i, r in enumerate(rows):
+        cat = (r.get('category') or '').strip()
+        if cat not in BANK_REMITTANCE_IN:
+            continue
+        cp = (r.get('counterparty') or '').strip()
+        rr = dict(r)
+        if is_income_payer(cp):
+            new = ('income', '收入', income_kind(cp), 0.8, 'income-source', '0')
+        else:
+            new = ('neutral', '转账还款', BANK_REMITTANCE_IN[cat], 0.85, 'transfer', '0')
+        cur = (rr.get('type'), rr.get('purpose_l1'), rr.get('purpose_l2'))
+        if cur != (new[0], new[1], new[2]):
+            rr.update(type=new[0], purpose_l1=new[1], purpose_l2=new[2],
+                      confidence=new[3], classify_by=new[4], needs_review=new[5])
+            rows[i] = rr
+            changed += 1
+    return rows, changed
 
 
 def dedupe_rows(rows):

@@ -15,7 +15,8 @@
 import argparse, json, os, sys
 
 from . import __version__
-from .core import classify_rows, read_csv, write_classified, compute_stats, dedupe_rows
+from .core import (classify_rows, read_csv, write_classified, compute_stats, dedupe_rows,
+                   cross_source_dedupe, repair_classification)
 from . import adapters, exporters, classify_ai
 from .knowledge import load_knowledge, save_knowledge, learn_from_rows
 from . import batch as batchmod
@@ -84,8 +85,7 @@ def build_parser():
     ai = sub.add_parser('ai', help='AI 预分类，降低人工复核率')
     classify_ai.add_arguments(ai)
 
-    lr = sub.add_parser('learn', help='把复核结果沉淀进商户知识库')
-    lr.add_argument('--from', dest='src', required=True, help='复核后的 classified CSV（如 classified_corrected.csv）')
+    lr = sub.add_parser('learn', help='把复核结果沉淀进商户知识库')    lr.add_argument('--from', dest='src', required=True, help='复核后的 classified CSV（如 classified_corrected.csv）')
     lr.add_argument('--knowledge', required=True, help='知识库 json 路径（不存在则创建）')
     lr.add_argument('--json', action='store_true')
 
@@ -149,6 +149,8 @@ def dispatch(ns):
         dup = 0
         if getattr(ns, 'dedupe', False):
             rows, dup = dedupe_rows(rows)
+            rows, _cross = cross_source_dedupe(rows)
+            dup += _cross
         kb = load_knowledge(ns.knowledge)
         out = classify_rows(rows, knowledge=kb)
         os.makedirs(ns.out, exist_ok=True)
@@ -224,6 +226,8 @@ def _cmd_all(ns):
     dup = 0
     if getattr(ns, 'dedupe', False):
         rows, dup = dedupe_rows(rows)
+        rows, _cross = cross_source_dedupe(rows)
+        dup += _cross
     kb = load_knowledge(ns.knowledge)
     out = classify_rows(rows, knowledge=kb)
     os.makedirs(ns.out, exist_ok=True)
