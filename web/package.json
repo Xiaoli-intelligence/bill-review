@@ -6,7 +6,9 @@
   "description": "billkit 工作台前端（Vite + TypeScript + React，构建为 IIFE + 单 CSS，由 webuild.py 内联成离线单文件）",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "npm run build:app && npm run build:offline",
+    "build:app": "vite build",
+    "build:offline": "vite build -c vite.config.offline.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

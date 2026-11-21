@@ -417,7 +417,9 @@ def test_server_health():
         resp = json.load(urllib.request.urlopen(req, timeout=5))
         assert resp['ok'] and resp['row']['purpose_l2'] == '测试X', resp
         h = urllib.request.urlopen(base + '/', timeout=5).read().decode('utf-8')
-        assert 'workbench.css' in h and '__WORKBENCH__=' in h
+        assert '__WORKBENCH__=' in h and ('id="root"' in h or 'workbench.css' in h)
+        bv = json.load(urllib.request.urlopen(base + '/api/v1/bootstrap', timeout=5))
+        assert bv['rows'], bv
     finally:
         httpd.shutdown()
 

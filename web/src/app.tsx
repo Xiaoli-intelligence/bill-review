@@ -25,9 +25,11 @@ function bootTransactionState(route: string) {
 
 /* ---------- 鉴权门禁（线上 finlaw.cloud 生效；本地离线直开） ---------- */
 function useAuth() {
-  const [state, setState] = useState<'checking' | 'ok' | 'gate'>(C.PROD_HOST ? 'checking' : 'ok');
+  const forcedGate = (window as any).__WB_AUTH__ === 'required';
+  const [state, setState] = useState<'checking' | 'ok' | 'gate'>(forcedGate ? 'gate' : (C.PROD_HOST ? 'checking' : 'ok'));
   const [msg, setMsg] = useState('');
   useEffect(() => {
+    if (forcedGate) { setMsg('请先登录创业OS 后重试'); return; }
     if (!C.PROD_HOST) return;
     (async () => {
       try {

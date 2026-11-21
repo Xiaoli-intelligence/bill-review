@@ -16,6 +16,7 @@ from ..knowledge import load_knowledge
 from . import store
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+DIST_APP = os.path.join(ROOT, 'web', 'dist-app')
 _AUTH_CACHE = {}  # cookie-hash -> (email, expiry_ts)
 
 
@@ -48,6 +49,7 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, obj, status=200):
         b = json.dumps(obj, ensure_ascii=False).encode('utf-8')
         self.send_response(status)
+        self._cors()
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(b)))
         self.end_headers()
@@ -61,6 +63,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json({'ok': False, 'error': 'not found'}, 404)
             return
         self.send_response(200)
+        self._cors()
         self.send_header('Content-Type', ctype or (mimetypes.guess_type(path)[0] or 'application/octet-stream'))
         self.send_header('Content-Length', str(len(b)))
         self.end_headers()
@@ -93,22 +96,66 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return None
 
+    def _cors(self):
+        origin = self.headers.get('Origin')
+        if origin:
+            self.send_header('Access-Control-Allow-Origin', origin)
+            self.send_header('Access-Control-Allow-Credentials', 'true')
+            self.send_header('Vary', 'Origin')
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        origin = self.headers.get('Origin')
+        if origin:
+            self.send_header('Access-Control-Allow-Origin', origin)
+            self.send_header('Access-Control-Allow-Credentials', 'true')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.send_header('Access-Control-Max-Age', '600')
+        self.end_headers()
+
+    def _spa_html(self, acct):
+        """托管在线 SPA：读取 dist-app/index.html 并注入初始数据；缺失时回退旧的装配。"""
+        ds = store.bootstrap(self.DB, acct) if acct else workbench.build_dataset([])
+        budget = store.get_budget(self.DB, acct) if acct else 0
+        idx = os.path.join(DIST_APP, 'index.html')
+        if os.path.exists(idx):
+            html = open(idx, encoding='utf-8').read()
+            auth = 'ok' if acct else 'required'
+            data = ('<script>window.__WORKBENCH__=' + json.dumps(ds, ensure_ascii=False)
+                    + ';window.__BUDGET__=' + json.dumps(budget)
+                    + ';window.__WB_AUTH__=' + json.dumps(auth) + ';</script>')
+            if '</head>' in html:
+                html = html.replace('</head>', data + '\n</head>', 1)
+            else:
+                html = data + html
+            return html
+        return webuild.assemble(ds, embedded=False, budget=budget)
+
+    def _send_html(self, html):
+        b = html.encode('utf-8')
+        self.send_response(200)
+        self._cors()
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         path = u.path
+        if path.startswith('/api/v1/'):
+            path = '/api' + path[len('/api/v1'):]
         q = urllib.parse.parse_qs(u.query)
         if path in ('/', '/index.html'):
-            acct = self._account()
-            ds = store.bootstrap(self.DB, acct) if acct else workbench.build_dataset([])
-            budget = store.get_budget(self.DB, acct) if acct else 0
-            html = webuild.assemble(ds, embedded=False, budget=budget)
-            b = html.encode('utf-8')
-            self.send_response(200)
-            self.send_header('Content-Type', 'text/html; charset=utf-8')
-            self.send_header('Content-Length', str(len(b)))
-            self.end_headers()
-            self.wfile.write(b)
-            return
+            return self._send_html(self._spa_html(self._account()))
+        if path.startswith('/assets/'):
+            rel = path[len('/assets/'):]
+            base = os.path.join(DIST_APP, 'assets')
+            full = os.path.normpath(os.path.join(base, rel))
+            if not full.startswith(base + os.sep):
+                return self._json({'ok': False, 'error': 'forbidden'}, 403)
+            return self._file(full)
         if path.startswith('/src/'):
             rel = path[len('/src/'):]
             full = os.path.normpath(os.path.join(ROOT, 'web', 'src', rel))
@@ -137,10 +184,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(json.load(open(kp, encoding='utf-8')) if os.path.exists(kp) else {})
         if path == '/api/export':
             return self._export(q.get('target', ['firefly'])[0], acct)
+        if not path.startswith('/api/'):
+            return self._send_html(self._spa_html(acct))
         self._json({'ok': False, 'error': 'not found'}, 404)
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
+        if u.path.startswith('/api/v1/'):
+            u = u._replace(path='/api' + u.path[len('/api/v1'):])
         n = int(self.headers.get('Content-Length', 0) or 0)
         try:
             body = json.loads(self.rfile.read(n).decode('utf-8') or '{}')
