@@ -17,7 +17,8 @@ import argparse, json, os, shutil, sqlite3, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'src'))
-from billkit import core  # noqa: E402
+from billkit import core, workbench  # noqa: E402
+from billkit.server import store  # noqa: E402
 
 
 def _amt(r):
@@ -53,26 +54,12 @@ def report(tag, rows):
 
 
 def write_db(db, rows):
+    """备份后把修复结果写回库：重建 rows + kv 数据集元信息（stats 等），保持一致。"""
     bak = db + '.bak'
     shutil.copy2(db, bak)
-    con = sqlite3.connect(db)
-    try:
-        con.execute("BEGIN")
-        con.execute("DELETE FROM rows")
-        for r in rows:
-            rid = r.get('_rowid')
-            if not rid:
-                continue
-            d = {k: v for k, v in r.items() if k != '_rowid'}
-            dt = (d.get('datetime') or '')[:10]
-            con.execute("INSERT INTO rows(id,dt,json,account) VALUES(?,?,?,?)",
-                        (rid, dt, json.dumps(d, ensure_ascii=False), 'local'))
-        con.commit()
-    except Exception:
-        con.rollback()
-        raise
-    finally:
-        con.close()
+    clean = [{k: v for k, v in r.items() if k != '_rowid'} for r in rows]
+    ds = workbench.build_dataset(clean)
+    store.ingest(db, ds, account='local')
     return bak
 
 

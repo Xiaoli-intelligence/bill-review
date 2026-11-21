@@ -44,6 +44,17 @@ def _mapping(ns):
         return json.load(f)
 
 
+def _load_db_rows(db):
+    """从 SQLite 库读取所有行（json 列）。"""
+    import sqlite3
+    db = db or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'build', 'billkit.db')
+    con = sqlite3.connect(db)
+    try:
+        return [json.loads(r[0]) for r in con.execute("SELECT json FROM rows ORDER BY dt")]
+    finally:
+        con.close()
+
+
 def build_parser():
     ap = argparse.ArgumentParser(prog='billkit', description='中文个人账单批量 ETL：清洗/分类/复核/多目标导出')
     ap.add_argument('--version', action='version', version='billkit ' + __version__)
@@ -89,6 +100,12 @@ def build_parser():
     rp.add_argument('--classified', required=True)
     rp.add_argument('--out', required=True)
     rp.add_argument('--json', action='store_true')
+
+    rc = sub.add_parser('reconcile', help='资金体检：检测漏记收入/重复支出/净流出异动')
+    rc.add_argument('--db', default=None, help='SQLite 库（默认 build/billkit.db）')
+    rc.add_argument('--classified', default=None, help='已分类 CSV')
+    rc.add_argument('--input', nargs='+', default=None, help='原始账单文件')
+    rc.add_argument('--json', action='store_true')
 
     lr = sub.add_parser('learn', help='把复核结果沉淀进商户知识库')
     lr.add_argument('--from', dest='src', required=True, help='复核后的 classified CSV（如 classified_corrected.csv）')
@@ -155,8 +172,8 @@ def dispatch(ns):
         dup = 0
         if getattr(ns, 'dedupe', False):
             rows, dup = dedupe_rows(rows)
-            rows, _cross = cross_source_dedupe(rows)
-            dup += _cross
+        rows, _cross = cross_source_dedupe(rows)  # 跨源重复永远清理（同一笔卡扣+钱包）
+        dup += _cross
         kb = load_knowledge(ns.knowledge)
         out = classify_rows(rows, knowledge=kb)
         os.makedirs(ns.out, exist_ok=True)
@@ -188,6 +205,23 @@ def dispatch(ns):
             print(json.dumps(summary, ensure_ascii=False, indent=2))
         else:
             print(json.dumps(summary, ensure_ascii=False))
+        return 0
+    if ns.cmd == 'reconcile':
+        from .reconcile import reconcile, format_report
+        if ns.classified:
+            rows = read_csv(ns.classified)
+        elif ns.input:
+            rows = []
+            for p in ns.input:
+                _s, r = adapters.load_file(p)
+                rows.extend(classify_rows(r))
+        else:
+            rows = _load_db_rows(ns.db)
+        rep = reconcile(rows)
+        if ns.json:
+            print(json.dumps(rep, ensure_ascii=False, indent=2))
+        else:
+            print(format_report(rep))
         return 0
     if ns.cmd == 'repair':
         rows = read_csv(ns.classified)
@@ -246,8 +280,8 @@ def _cmd_all(ns):
     dup = 0
     if getattr(ns, 'dedupe', False):
         rows, dup = dedupe_rows(rows)
-        rows, _cross = cross_source_dedupe(rows)
-        dup += _cross
+    rows, _cross = cross_source_dedupe(rows)  # 跨源重复永远清理（同一笔卡扣+钱包）
+    dup += _cross
     kb = load_knowledge(ns.knowledge)
     out = classify_rows(rows, knowledge=kb)
     os.makedirs(ns.out, exist_ok=True)

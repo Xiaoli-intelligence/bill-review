@@ -527,12 +527,61 @@ def test_repair_classification():
     assert changed2 == 0, changed2
 
 
+def test_income_sources_config():
+    from billkit import income_sources
+    src = income_sources.load_income_sources()
+    assert income_sources.match_income_source('北京双高志信人力资源有限公司', src)['kind'] == '工资'
+    assert income_sources.match_income_source('晓黎创意文化产业发展（北京）有限公司', src)['kind'] == '经营收入'
+    # 招行导出对手名被截断为纯账号时，仍能按账号识别
+    assert income_sources.match_income_source('限公司 110963153910001', src)['kind'] == '经营收入'
+    assert income_sources.match_income_source('某个陌生人', src) is None
+
+
+def test_unknown_org_inflow_to_review():
+    o = core.classify_rows([_row('某某新科技有限公司', '汇入汇款', 'income', amt='8888.00', src='icbc')], knowledge={})[0]
+    assert o['type'] == 'income' and o['purpose_l2'] == '待确认收入' and o['needs_review'] == '1', o
+
+
+def test_remittance_direction_aware():
+    o = core.classify_rows([_row('北京北林科技园有限公司', '转账汇款', 'expense', amt='10000.00', src='cmb')], knowledge={})[0]
+    assert o['type'] == 'neutral', o  # 出账到公司→中性
+    o2 = core.classify_rows([_row('某朋友', '网转', 'income', amt='500.00', src='icbc')], knowledge={})[0]
+    assert o2['type'] == 'neutral', o2  # 个人入账→中性
+
+
+def test_reconcile_detects():
+    from billkit.reconcile import reconcile
+    rows = [
+        {'source': 'icbc', 'category': '他行汇入', 'counterparty': '北京双高志信人力资源有限公司',
+         'type': 'neutral', 'amount': '6000', 'datetime': '2025-06-13', 'purpose_l2': '他行汇入'},
+        {'source': 'wechat', 'category': '商户消费', 'counterparty': '某店', 'type': 'expense',
+         'amount': '100', 'datetime': '2025-06-01'},
+        {'source': 'icbc', 'category': '消费', 'counterparty': '财付通支付科技有限公司', 'type': 'expense',
+         'amount': '100', 'datetime': '2025-06-01'},
+    ]
+    rep = reconcile(rows)
+    codes = {c['code'] for c in rep['checks']}
+    assert 'income_hidden' in codes and 'expense_duplicated' in codes, rep
+    assert rep['healthy'] is False
+
+
+def test_reconcile_clean():
+    from billkit.reconcile import reconcile
+    rows = [
+        {'source': 'wechat', 'category': '商户消费', 'counterparty': '某店', 'type': 'expense',
+         'amount': '100', 'datetime': '2025-06-01', 'purpose_l1': '餐饮'},
+        {'source': 'icbc', 'category': '他行汇入', 'counterparty': '北京双高志信人力资源有限公司',
+         'type': 'income', 'purpose_l2': '工资', 'amount': '6000', 'datetime': '2025-06-13'},
+    ]
+    assert reconcile(rows)['healthy'] is True
+
+
 def main():
     tests = [test_sample_all, test_generic_adapter, test_wechat_adapter, test_alipay_adapter,
              test_knowledge_compounding, test_batch_idempotent_and_diff, test_incremental_filter,
              test_dedupe, test_export_targets, test_profile_targets, test_cli_exit_codes,
              test_icbc_adapter_csv, test_cmb_adapter_csv, test_excel_roundtrip, test_gbk_alipay,
-             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_workbench_dataset, test_make_workbench, test_education_false_positive, test_income_scholarship, test_campus_rules, test_own_account_transfer_neutral, test_webuild, test_server_health, test_flyway_migrations, test_merchant_dict_rules, test_cross_source_dedupe, test_merchant_dict_new_batch, test_income_from_company_remittance, test_cross_source_dedupe_icbc, test_repair_classification]
+             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_workbench_dataset, test_make_workbench, test_education_false_positive, test_income_scholarship, test_campus_rules, test_own_account_transfer_neutral, test_webuild, test_server_health, test_flyway_migrations, test_merchant_dict_rules, test_cross_source_dedupe, test_merchant_dict_new_batch, test_income_from_company_remittance, test_cross_source_dedupe_icbc, test_repair_classification, test_income_sources_config, test_unknown_org_inflow_to_review, test_remittance_direction_aware, test_reconcile_detects, test_reconcile_clean]
     passed = 0
     for t in tests:
         t()

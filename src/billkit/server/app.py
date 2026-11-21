@@ -126,6 +126,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'ok': False, 'error': 'unauthorized'}, 401)
         if path == '/api/bootstrap':
             return self._json(store.bootstrap(self.DB, acct))
+        if path == '/api/reconcile':
+            from ..reconcile import reconcile
+            ds = store.bootstrap(self.DB, acct)
+            return self._json(reconcile(ds.get('rows', [])))
         if path == '/api/budget':
             return self._json({'value': store.get_budget(self.DB, acct)})
         if path == '/api/knowledge':

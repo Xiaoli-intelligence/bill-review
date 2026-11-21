@@ -13,7 +13,7 @@ __all__ = [
     "TAXONOMY", "classify_rows", "read_csv", "write_classified", "compute_stats",
     "src_account", "kw_lookup", "dedupe_rows", "cross_source_dedupe",
     "repair_classification", "is_income_payer", "income_kind", "BANK_REMITTANCE_IN",
-    "REMITTANCE_CATS", "is_self_or_platform", "is_org",
+    "REMITTANCE_CATS", "is_self_or_platform", "is_org", "cross_source_dedupe_audit",
 ]
 
 TAXONOMY = ['餐饮','交通出行','购物日用','居住','生活服务','娱乐休闲','医疗健康',
@@ -116,6 +116,15 @@ def income_kind(cp):
     if any(x in s for x in ('人力资源', '劳务', '薪')):
         return '工资'
     return '经营收入'
+
+
+# 理财/利息类痕迹：即便金额是「入账」、对手方是公司，也不应计为收入（多为赎回/收益/结息）。
+_INVEST_KW = ('理财', '快赎', '赎回', '申购', '收益', '代销', '结息', '利息', '基金', '分红', '存单', '国债')
+
+
+def looks_invest_or_interest(*texts):
+    s = ''.join(_norm(t) for t in texts)
+    return any(k in s for k in _INVEST_KW)
 
 
 KW = [
@@ -355,15 +364,24 @@ def classify_rows(rows, knowledge=None):
             by = 'invest' if L1 == '投资理财' else 'transfer'
             need = False
             force_neutral = True
-        elif cat in BANK_REMITTANCE_IN:
-            # 「汇入/入账」类：外部付款方打进来 = 收入；本人/平台/个人 = 账户互转或往来款（中性）
-            if is_income_payer(cp):
-                L1, L2 = '收入', income_kind(cp)
-                conf = 0.8
-                by = 'income-source'
-                need = False
+        elif cat in REMITTANCE_CATS:
+            # 汇款/入账类：按方向 + 对手方判定。
+            # 入账且对手方是外部付款方 → 收入（已收录→具体分类；未收录→待确认收入复核）；
+            # 其余（出账、本人、平台、个人往来）→ 中性。
+            if t == 'income' and is_income_payer(cp) and not looks_invest_or_interest(note, cat):
+                rule = match_income_source(cp)
+                if rule:
+                    L1, L2 = '收入', rule['kind']
+                    conf = 0.9
+                    by = 'income-source'
+                    need = False
+                else:
+                    L1, L2 = '收入', '待确认收入'
+                    conf = 0.6
+                    by = 'income-source'
+                    need = True
             else:
-                L1, L2 = '转账还款', BANK_REMITTANCE_IN[cat]
+                L1, L2 = '转账还款', REMITTANCE_CATS[cat]
                 conf = 0.85
                 by = 'transfer'
                 need = False
@@ -406,15 +424,11 @@ def write_classified(rows, outdir):
     return path
 
 
-def cross_source_dedupe(rows, bank=('icbc', 'cmb'), wallet=('wechat', 'alipay'), days=1):
-    """跨源去重：微信/支付宝的支付常在同一张银行卡流水里再记一次（卡扣款）。
+def cross_source_dedupe_audit(rows, bank=('icbc', 'cmb'), wallet=('wechat', 'alipay'), days=1):
+    """跨源去重的可审计版本：返回 (保留行, 被丢弃的 bank 行列表[含 _dup_of 说明])。
 
-    对每条 bank 行，若存在同金额（绝对值相同）且日期相差 <= days 的 wallet 行，
-    则丢弃 bank 行、保留 wallet 行（wallet 有商户/分类明细，信息更全）。
-
-    只在 expense / income 行之间去重：中性行（网转/银证/还款/提现等账户互转）
-    不是消费或收入，不参与，避免把「同额同日但独立」的转账误删。
-    返回 (保留行, 丢弃数)。
+    匹配规则：同金额（绝对值相同）+ 同日（±days）+ 同为 expense/income；
+    命中则丢银行行、留钱包行（钱包有商户/分类明细）。中性账户互转不参与。
     """
     from datetime import date
 
@@ -430,38 +444,86 @@ def cross_source_dedupe(rows, bank=('icbc', 'cmb'), wallet=('wechat', 'alipay'),
             a = round(abs(float(r.get('amount') or 0)), 2)
             d = _d(r.get('datetime') or '')
             if a > 0 and d:
-                widx[a].append(d)
-    kept, dropped = [], 0
+                widx[a].append((d, r))
+    kept, dropped = [], []
     for r in rows:
         if (r.get('source') in bank and r.get('type') in ('expense', 'income')):
             a = round(abs(float(r.get('amount') or 0)), 2)
             d = _d(r.get('datetime') or '')
-            if a > 0 and d and any(abs((d - w).days) <= days for w in widx.get(a, [])):
-                dropped += 1
+            match = None
+            if a > 0 and d:
+                for wd, wr in widx.get(a, []):
+                    if abs((d - wd).days) <= days:
+                        match = wr
+                        break
+            if match is not None:
+                rr = dict(r)
+                rr['_dup_of'] = {'source': match.get('source'), 'counterparty': match.get('counterparty'),
+                                 'datetime': match.get('datetime'), 'amount': match.get('amount')}
+                dropped.append(rr)
                 continue
         kept.append(r)
     return kept, dropped
 
 
-def repair_classification(rows, knowledge=None):
-    """修复已入库/已分类数据里「汇入/入账」类被判成中性的口径错误（幂等，可反复跑）。
+def cross_source_dedupe(rows, bank=('icbc', 'cmb'), wallet=('wechat', 'alipay'), days=1):
+    """跨源去重（返回 保留行, 丢弃数）。规则见 cross_source_dedupe_audit。"""
+    kept, dropped = cross_source_dedupe_audit(rows, bank=bank, wallet=wallet, days=days)
+    return kept, len(dropped)
 
-    对 category ∈ BANK_REMITTANCE_IN 的行按对手方重判：
-      - 外部付款方（公司/HR/机构）打进来 → 收入（工资 / 经营收入）；
-      - 本人/平台/个人 → 保持中性（账户互转 / 往来款）。
+
+def _adapter_direction(r):
+    """从适配器原始记录恢复资金方向（income/expense），恢复不了返回 None。
+
+    银行（icbc/cmb）取带符号金额；微信/支付宝取「收/支」。'他行汇入/汇入汇款'
+    语义上一定是入账，直接按 income 处理（防止个别导出符号异常）。
+    """
+    cat = (r.get('category') or '').strip()
+    if cat in ('他行汇入', '汇入汇款'):
+        return 'income'
+    import json
+    try:
+        o = json.loads(r.get('original_record') or '{}')
+    except Exception:
+        o = {}
+    src = r.get('source')
+    if src in ('icbc', 'cmb'):
+        k = '收入/支出金额' if src == 'icbc' else '交易金额'
+        v = o.get(k)
+        if v is None:
+            return None
+        s = str(v).replace(',', '').replace(' ', '').strip()
+        return 'expense' if (s.startswith('-') or s.startswith('−')) else 'income'
+    if src in ('wechat', 'alipay'):
+        sb = (o.get('收/支') or '').strip()
+        return 'income' if sb == '收入' else ('expense' if sb == '支出' else None)
+    return None
+
+
+def repair_classification(rows, knowledge=None):
+    """修复已入库/已分类数据里「汇款/入账」类被判成中性的口径错误（幂等，可反复跑）。
+
+    对 category ∈ REMITTANCE_CATS 的行，用适配器方向 + 对手方重判：
+      - 入账且外部付款方（公司/HR/机构）→ 收入（已收录→具体分类；未收录→待确认收入复核）；
+      - 出账 / 本人 / 平台 / 个人 → 中性（账户互转 / 往来款）。
     返回 (rows, 改动数)。
     """
     changed = 0
     for i, r in enumerate(rows):
         cat = (r.get('category') or '').strip()
-        if cat not in BANK_REMITTANCE_IN:
+        if cat not in REMITTANCE_CATS:
             continue
         cp = (r.get('counterparty') or '').strip()
+        direction = _adapter_direction(r)
         rr = dict(r)
-        if is_income_payer(cp):
-            new = ('income', '收入', income_kind(cp), 0.8, 'income-source', '0')
+        if direction == 'income' and is_income_payer(cp) and not looks_invest_or_interest(r.get('note'), cat):
+            rule = match_income_source(cp)
+            if rule:
+                new = ('income', '收入', rule['kind'], 0.9, 'income-source', '0')
+            else:
+                new = ('income', '收入', '待确认收入', 0.6, 'income-source', '1')
         else:
-            new = ('neutral', '转账还款', BANK_REMITTANCE_IN[cat], 0.85, 'transfer', '0')
+            new = ('neutral', '转账还款', REMITTANCE_CATS[cat], 0.85, 'transfer', '0')
         cur = (rr.get('type'), rr.get('purpose_l1'), rr.get('purpose_l2'))
         if cur != (new[0], new[1], new[2]):
             rr.update(type=new[0], purpose_l1=new[1], purpose_l2=new[2],
