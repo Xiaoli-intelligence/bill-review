@@ -63,5 +63,16 @@ bill-review/
 ## 隐私
 所有处理在本机进行，不联网、不上传。真实账单绝不入库：`.gitignore` 排除 `data/`、`build/`、`*.real.csv`，仓库只带 `sample/` 的合成示例。
 
+
+## 工程结构 / 开发 / 部署（在线优先）
+前后端一体化方案见 [docs/01-architecture/fullstack-architecture.md](docs/01-architecture/fullstack-architecture.md)。要点：
+
+- **同一套前端源码，双产物**：`web/dist-app`（在线 SPA，哈希静态资源）+ `web/dist`（离线单文件）。`cd web && npm run build` 一次全出。
+- **在线**：`billkit serve` 托管 SPA（`/` + `/assets/*` + SPA fallback）并提供 `/api/v1/*` JSON API；首页注入初始数据。
+- **离线**：`python3 scripts/make_workbench.py --input 账单... --out build/workbench.html` 生成可双击单文件。
+- **本地全栈联调**：`make dev-backend` + `make dev-frontend`（Vite :5173 代理 /api → :8787）。
+- **容器**：`docker compose up --build`（数据卷 `./data`）；环境变量见 `.env.example`。
+- **门禁**：`bash scripts/verify.sh`（含服务端 `/api/v1`、`/` 返回 SPA、静态资源可达）。
+
 ## License
 MIT

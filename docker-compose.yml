@@ -1,0 +1,15 @@
+services:
+  billkit:
+    build: .
+    image: billkit:latest
+    ports:
+      - "8787:8787"
+    volumes:
+      - ./data:/data
+    environment:
+      - BILLKIT_HOST=0.0.0.0
+      - BILLKIT_PORT=8787
+      # 生产接 SSOS 登录时设置（设了即要求登录；留空为本地单机模式）
+      - BILLKIT_AUTH_BASE=${BILLKIT_AUTH_BASE:-}
+      - BILLKIT_LOCAL_ACCOUNT=${BILLKIT_LOCAL_ACCOUNT:-local}
+    restart: unless-stopped

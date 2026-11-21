@@ -420,6 +420,10 @@ def test_server_health():
         assert '__WORKBENCH__=' in h and ('id="root"' in h or 'workbench.css' in h)
         bv = json.load(urllib.request.urlopen(base + '/api/v1/bootstrap', timeout=5))
         assert bv['rows'], bv
+        import re as _re
+        _m = _re.search(r'/assets/[A-Za-z0-9_.-]+\.js', h)
+        if _m:
+            assert urllib.request.urlopen(base + _m.group(0), timeout=5).status == 200
     finally:
         httpd.shutdown()
 

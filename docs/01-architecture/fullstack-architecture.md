@@ -118,6 +118,6 @@ billkit serve --db build/billkit.db --host 0.0.0.0 --port 8787
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | R0 | 在线 SPA：dist-app + 服务端托管/注入/SPA fallback + /api/v1 + CORS + SPA 鉴权注入 | **已完成** |
-| R1 | 后端拆层（config/router/static/auth/handlers），错误封套与请求日志 | 计划 |
-| R2 | 开发/部署工程：dev proxy、统一构建脚本、Dockerfile+compose、README runbook | 计划 |
+| R1 | 后端拆层（config/router/static/auth/handlers），错误封套与请求日志 | 进行中 |
+| R2 | 开发/部署工程：dev proxy、统一构建脚本、Dockerfile+compose、README runbook | **已完成** |
 | R3 | 质量：API 契约测试、类型检查、CI、可观测性（健康/版本端点） | 计划 |

@@ -253,8 +253,13 @@ def run(inputs=None, classified=None, db=None, host='127.0.0.1', port=8787,
         ds = workbench.build_dataset(rows, batch=manifest)
         store.ingest(db, ds, account=account)
         print('已导入 %d 行到 %s（账号 %s）' % (len(rows), db, account))
-    elif not os.path.exists(db):
-        raise SystemExit('数据库不存在且未提供 --input/--classified：%s' % db)
+    else:
+        # 在线首启：数据库不存在则建空数据集，保证服务可启动（之后可 CLI 导入）
+        if not os.path.exists(db):
+            account = (os.environ.get('BILLKIT_DEV_ACCOUNT', '').strip()
+                       or os.environ.get('BILLKIT_LOCAL_ACCOUNT', 'local'))
+            store.ingest(db, workbench.build_dataset([]), account=account)
+            print('已初始化空数据集：%s（账号 %s）' % (db, account))
     Handler.DB = db
     httpd = ThreadingHTTPServer((host, port), Handler)
     url = 'http://%s:%d/' % (host, port)

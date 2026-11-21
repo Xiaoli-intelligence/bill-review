@@ -35,19 +35,28 @@ def ensure(db):
     if key in _done:
         return
     if not shutil.which('flyway'):
-        # 运行环境没有 flyway CLI：只要库已是迁移后的结构（存在 account 列），就放行。
-        # 生产用预先迁移好的库；本地/测试环境有 flyway 时仍走真迁移。
-        if os.path.exists(db):
-            import sqlite3
-            try:
-                con = sqlite3.connect(db)
-                cols = {r[1] for r in con.execute('PRAGMA table_info(rows)')}
-                con.close()
-                if 'account' in cols:
-                    _done.add(key)
-                    return
-            except Exception:
-                pass
-        raise RuntimeError('未找到 flyway CLI，请先安装 Flyway（brew install flyway）并确保 java 可用')
+        # 运行环境没有 flyway CLI（如容器/精简环境）：用纯 SQLite 幂等建表兜底，
+        # 保证 billkit serve 可直接启动；有 flyway 时仍走真实迁移。
+        _ensure_sqlite(db)
+        _done.add(key)
+        return
     migrate(db)
     _done.add(key)
+
+
+def _ensure_sqlite(db):
+    """幂等建表（不依赖 flyway）：rows/kv + account 列 + 索引。"""
+    import sqlite3
+    os.makedirs(os.path.dirname(os.path.abspath(db)) or '.', exist_ok=True)
+    con = sqlite3.connect(db)
+    try:
+        con.execute('CREATE TABLE IF NOT EXISTS rows (id TEXT PRIMARY KEY, dt TEXT, json TEXT NOT NULL)')
+        con.execute('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)')
+        cols = {r[1] for r in con.execute('PRAGMA table_info(rows)')}
+        if 'account' not in cols:
+            con.execute("ALTER TABLE rows ADD COLUMN account TEXT NOT NULL DEFAULT ''")
+        con.execute('CREATE INDEX IF NOT EXISTS idx_rows_dt ON rows (dt)')
+        con.execute('CREATE INDEX IF NOT EXISTS idx_rows_account ON rows(account)')
+        con.commit()
+    finally:
+        con.close()

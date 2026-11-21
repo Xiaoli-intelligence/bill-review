@@ -1,0 +1,13 @@
+.git
+.github
+data
+build
+.local
+**/__pycache__
+**/*.pyc
+web/node_modules
+web/.npmcache
+web/dist
+web/dist-app
+web/workbench.html
+*.log
