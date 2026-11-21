@@ -1,0 +1,9 @@
+{
+  "_doc": "收入来源规则：把『汇入/入账』类流水按对手方判定为收入。contains 命中即命中（去空格、全半角括号归一后子串匹配）。kind 为收入二级分类。unknown_org_policy=review 表示未收录的机构入账进『待确认收入』复核，而不是静默计入中性。",
+  "unknown_org_policy": "review",
+  "rules": [
+    {"contains": ["北京双高志信", "人力资源"], "kind": "工资", "note": "HR 代发工资"},
+    {"contains": ["晓黎创意"], "kind": "经营收入", "note": "公司回款/劳务"},
+    {"contains": ["梦溪创坛"], "kind": "经营收入", "note": "公司回款"}
+  ]
+}

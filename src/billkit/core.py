@@ -7,11 +7,13 @@ import csv
 from collections import Counter, defaultdict
 
 from .merchant_dict import merchant_lookup
+from .income_sources import match_income_source
 
 __all__ = [
     "TAXONOMY", "classify_rows", "read_csv", "write_classified", "compute_stats",
     "src_account", "kw_lookup", "dedupe_rows", "cross_source_dedupe",
     "repair_classification", "is_income_payer", "income_kind", "BANK_REMITTANCE_IN",
+    "REMITTANCE_CATS", "is_self_or_platform", "is_org",
 ]
 
 TAXONOMY = ['餐饮','交通出行','购物日用','居住','生活服务','娱乐休闲','医疗健康',
@@ -45,13 +47,8 @@ OWN_TRANSFER = {
     # 还款（信用卡 / 花呗借呗 / 信用借还）
     '还款': ('转账还款', '还款'), '花呗借呗还款': ('转账还款', '花呗借呗还款'),
     '信用借还': ('转账还款', '信用借还'), '信用卡还款': ('转账还款', '信用卡还款'),
-    # 银行间互转 / 汇款 / 入账
-    # 注意：'他行汇入' / '汇入汇款' 不在此处——它们是「语义上一定是入账」的类别，
-    # 需按对手方区分「谁打进来的」：公司/HR 打进来是收入（工资/经营），
-    # 本人名下/个人打进来才是账户互转或往来款。见 BANK_REMITTANCE_IN。
-    '网转': ('转账还款', '网转'), '跨行汇款': ('转账还款', '跨行汇款'), '转账汇款': ('转账还款', '转账汇款'),
-    '网联收款': ('转账还款', '网联收款'), '银联入账': ('转账还款', '银联入账'),
-    '银联代付': ('转账还款', '银联代付'), '财付通转账': ('转账还款', '财付通转账'),
+    # 说明：'他行汇入/汇入汇款/网转/跨行汇款/转账汇款/网联收款/银联入账/银联代付/财付通转账'
+    # 属于「汇款/入账」类，方向与是否收入取决于对手方，统一由 REMITTANCE_CATS + 收入来源规则处理。
     # 理财 / 证券 / 货基申赎
     '理财': ('投资理财', '理财'), '基金购买': ('投资理财', '基金'), '基金赎回': ('投资理财', '基金'),
     '申购': ('投资理财', '申购'), '赎回': ('投资理财', '赎回'),
@@ -63,39 +60,59 @@ OWN_TRANSFER = {
     '转入日利加': ('投资理财', '日利加'), '日利加转出': ('投资理财', '日利加'), '余额宝': ('投资理财', '余额宝'),
 }
 
-# 「语义上一定是入账」的汇款类别：方向由类别名确定（汇入/入账），
-# 但「是不是收入」取决于对手方是谁 —— 只有外部付款方（公司/HR/机构）打进来才算收入。
-# 本人名下账户（同名）、支付平台（财付通/支付宝/网联/银联…）、个人（亲友往来）仍按中性。
-BANK_REMITTANCE_IN = {
-    '他行汇入': '他行汇入',
-    '汇入汇款': '汇入汇款',
+# 「汇款/入账」类：方向由适配器符号给出（t=income/expense），是否收入由对手方决定。
+# 公司/HR/机构打进来 → 收入（工资/经营；未收录机构→待确认收入复核）；
+# 本人名下账户、支付平台（财付通/支付宝/网联/银联…）、个人（亲友往来）→ 中性。
+REMITTANCE_CATS = {
+    '他行汇入': '他行汇入', '汇入汇款': '汇入汇款', '网转': '网转', '跨行汇款': '跨行汇款',
+    '转账汇款': '转账汇款', '网联收款': '网联收款', '银联入账': '银联入账',
+    '银联代付': '银联代付', '财付通转账': '财付通转账',
 }
+# 兼容旧名（既有调用/脚本）
+BANK_REMITTANCE_IN = REMITTANCE_CATS
 
-# 判断对手方是否为「付款方/收入来源」（公司、HR、机构等）。
-# 排除：本人、支付平台、银行（银行入账多为内部划转/利息，不臆测为收入）。
+# 判断对手方性质：本人 / 支付平台 / 银行 → 内部划转；公司/机构 → 可能是收入来源。
 _SELF_NAMES = ('邓湘雷',)
-_PLATFORM_KW = ('财付通', '支付宝', '网联', '银联', '汇付', '平安银行电子商务', '微信', '支付科技')
+_PLATFORM_KW = ('财付通', '支付宝', '网联', '银联', '汇付', '平安银行电子商务', '微信', '支付科技',
+                '电子商务交易资金', '账户验证', '待清算')
 _ORG_SUFFIX = ('有限公司', '有限责任公司', '公司', '集团', '人力资源', '劳务', '事务所',
                '工作室', '中心', '厂', '学院', '大学', '研究院', '经营部', '门市部', '商行')
 
 
-def is_income_payer(cp):
-    """对手方是否为外部付款方（打钱给本人）。是→该笔入账应计为收入，而非中性。"""
-    s = (cp or '').replace(' ', '').replace('\u3000', '').strip()
+def _norm(cp):
+    return (cp or '').replace(' ', '').replace('\u3000', '').strip()
+
+
+def is_self_or_platform(cp):
+    """本人账户 / 支付平台 / 银行 → 属内部划转，不得计为收入。"""
+    s = _norm(cp)
     if not s:
-        return False
+        return True
     if any(x in s for x in _SELF_NAMES):
-        return False
+        return True
     if any(x in s for x in _PLATFORM_KW):
-        return False
-    if '银行' in s:
-        return False
+        return True
+    if '银行' in s:  # 银行入账多为内部划转/利息，不臆测为收入
+        return True
+    return False
+
+
+def is_org(cp):
+    s = _norm(cp)
     return any(x in s for x in _ORG_SUFFIX)
 
 
+def is_income_payer(cp):
+    """对手方是否为外部付款方（公司/HR/机构，且非本人/平台/银行）。"""
+    return (not is_self_or_platform(cp)) and is_org(cp)
+
+
 def income_kind(cp):
-    """外部付款方入账的二级分类：人力/劳务/薪 → 工资；其余公司/机构 → 经营收入。"""
-    s = (cp or '').replace(' ', '').replace('\u3000', '')
+    """收入二级分类：先查收入来源配置，再按 人力/劳务/薪 兜底工资，其余经营收入。"""
+    rule = match_income_source(cp)
+    if rule:
+        return rule['kind']
+    s = _norm(cp)
     if any(x in s for x in ('人力资源', '劳务', '薪')):
         return '工资'
     return '经营收入'

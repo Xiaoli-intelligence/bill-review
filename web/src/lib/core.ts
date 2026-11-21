@@ -269,12 +269,48 @@ export function kpi() { const total = scopedRows().length, expR = scopedRows().f
 export const NAV: { group: string; items: [string, string, string][] }[] = [
   { group: '概览', items: [['dashboard', '经营总览', 'overview'], ['inbox', '待办提醒', 'inbox']] },
   { group: '接入', items: [['ingest', '数据导入', 'ingest'], ['batches', '批次管理', 'batches'], ['sources', '来源映射', 'sources']] },
-  { group: '交易', items: [['transactions', '交易明细', 'transactions'], ['ledger', '明细账本', 'ledger']] },
-  { group: '分类', items: [['taxonomy', '分类体系', 'taxonomy'], ['rules', '商户规则', 'rules'], ['mapping', '字段/值映射', 'rules'], ['ai', '智能分类', 'ai']] },
+  { group: '交易', items: [['transactions', '交易明细', 'transactions']] },
+  { group: '分类', items: [['taxonomy', '分类体系', 'taxonomy'], ['rules', '商户规则', 'rules'], ['mapping', '字段/值映射', 'rules']] },
   { group: '报表', items: [['reports', '报表', 'reports']] },
-  { group: '导出', items: [['export', '台账导出', 'export'], ['exports', '导出记录', 'exports']] },
+  { group: '导出', items: [['export', '台账导出', 'export']] },
   { group: '设置', items: [['settings', '偏好设置', 'settings'], ['data', '数据隐私', 'data']] },
 ];
 export const REPORTS_TABS: [string, string][] = [['reports', '收支总览'], ['reports-structure', '结构占比'], ['reports-trend', '趋势与现金流'], ['reports-accounts', '账户'], ['reports-quality', '数据质量'], ['reports-budget', '预算']];
 
 export function navActive(route: string) { return String(route || '').indexOf('reports') === 0 ? 'reports' : route; }
+
+
+/* ---------- P3：全局 toast（轻量、无依赖） ---------- */
+type Toast = { id: string; msg: string };
+let toasts: Toast[] = [];
+let toastVer = 0;
+const toastListeners = new Set<() => void>();
+export function toast(msg: string) {
+  const id = Math.random().toString(36).slice(2);
+  toasts = [...toasts, { id, msg }];
+  toastVer++; toastListeners.forEach((f) => f());
+  setTimeout(() => { toasts = toasts.filter((t) => t.id !== id); toastVer++; toastListeners.forEach((f) => f()); }, 2600);
+}
+export function subscribeToasts(fn: () => void) { toastListeners.add(fn); return () => { toastListeners.delete(fn); }; }
+export function getToasts() { return toasts; }
+export function getToastVersion() { return toastVer; }
+
+/* ---------- P3：导出历史（本机） ---------- */
+export const EXPORT_HISTORY_KEY = 'billkit_wb_export_history_v1';
+export function loadExportHistory(): AnyObj[] { const h = loadJSON(EXPORT_HISTORY_KEY, []); return Array.isArray(h) ? h : []; }
+export function addExportRecord(rec: AnyObj) {
+  const h = loadExportHistory();
+  h.unshift({ ...rec, time: Date.now() });
+  const h2 = h.slice(0, 50);
+  saveJSON(EXPORT_HISTORY_KEY, h2);
+  return h2;
+}
+
+/* ---------- P3：批量操作一次性撤销 ---------- */
+export let BULK_UNDO: AnyObj[] | null = null;
+export function snapshotForBulk() { BULK_UNDO = db.rows.map((r) => ({ ...r })); }
+export function undoBulk() { if (!BULK_UNDO) return false; db.rows = BULK_UNDO.map((r) => ({ ...r })); BULK_UNDO = null; return true; }
+export function clearBulkUndo() { BULK_UNDO = null; }
+
+/* ---------- 导出目标元数据 ---------- */
+export const EXPORT_TARGETS: [string, string][] = [['mumu', '木木记账'], ['firefly', 'Firefly III'], ['beancount', 'Beancount'], ['review', '复核 CSV']];

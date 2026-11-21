@@ -261,11 +261,11 @@ function AddModal() {
     C.db.rows.unshift(row); S.adding = false; S.page = 0; C.apiPost('/api/rows', row); C.refresh();
   };
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}>
+    <div role="dialog" aria-modal="true" aria-label="单笔补录" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}>
       <div style={{ background: 'var(--panel)', border: '1px solid var(--line2)', borderRadius: 12, padding: 18, width: 520, maxWidth: '92vw', maxHeight: '90vh', overflow: 'auto' }}>
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}><b>单笔补录</b><div className="grow" /><button className="ghost" onClick={() => { S.adding = false; C.refresh(); }}>取消</button></div>
         <div className="form">
-          <div className="row"><div className="fitem"><label>时间</label><input type="datetime-local" value={form.datetime || ''} onChange={(e) => set('datetime', e.target.value)} /></div><div className="fitem"><label>金额</label><input type="number" step="0.01" placeholder="0.00" value={form.amount || ''} onChange={(e) => set('amount', e.target.value)} /></div></div>
+          <div className="row"><div className="fitem"><label>时间</label><input autoFocus type="datetime-local" value={form.datetime || ''} onChange={(e) => set('datetime', e.target.value)} /></div><div className="fitem"><label>金额</label><input type="number" step="0.01" placeholder="0.00" value={form.amount || ''} onChange={(e) => set('amount', e.target.value)} /></div></div>
           <div className="row"><div className="fitem"><label>收支</label><select value={form.type} onChange={(e) => set('type', e.target.value)}><option value="expense">支出</option><option value="income">收入</option><option value="neutral">中性</option></select></div><div className="fitem"><label>来源</label><select value={form.source} onChange={(e) => set('source', e.target.value)}>{srcs.map((s: string) => <option key={s}>{s}</option>)}</select></div></div>
           <div className="fitem"><label>对手方</label><input placeholder="商户/对方" value={form.counterparty || ''} onChange={(e) => set('counterparty', e.target.value)} /></div>
           <div className="row"><div className="fitem"><label>用途一级</label><select value={form.l1} onChange={(e) => set('l1', e.target.value)}>{C.taxL1().map((t) => <option key={t}>{t}</option>)}</select></div><div className="fitem"><label>用途二级</label><input value={form.l2 || ''} onChange={(e) => set('l2', e.target.value)} /></div></div>
@@ -296,7 +296,7 @@ export function Transactions() {
             <button className="ghost danger" onClick={() => { if (C.deleteView()) C.refresh(); else alert('内置视图不可删除'); }}>删除</button>
             <button className="ghost" onClick={() => { C.setDefaultView(); alert('已设为默认视图'); }}>设为默认</button>
             <button className="ghost" onClick={() => C.exportViews()}>导出视图</button>
-            <button className="ghost" onClick={() => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json'; inp.onchange = () => { const f = inp.files && inp.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { try { const n = C.importViewsPayload(JSON.parse(rd.result)); alert('已导入 ' + n + ' 个视图'); C.refresh(); } catch (e) { alert('JSON 解析失败'); } }; rd.readAsText(f); }; inp.click(); }}>导入视图</button>
+            <button className="ghost" onClick={() => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json'; inp.onchange = () => { const f = inp.files && inp.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { try { const n = C.importViewsPayload(JSON.parse(rd.result)); alert('已导入 ' + n + ' 个视图'); C.refresh(); } catch (e) { C.toast('JSON 解析失败'); } }; rd.readAsText(f); }; inp.click(); }}>导入视图</button>
           </div>
         </details>
         <span className="sep" />
@@ -321,6 +321,7 @@ export function Transactions() {
             <button className="ghost" onClick={() => C.exportKb()}>导出知识库</button>
           </div>
         </details>
+        <button className="ghost" onClick={() => { location.hash = '#/ledger'; }}>按月账本</button>
         <button className="primary" onClick={() => { S.adding = true; C.refresh(); }}>＋ 单笔补录</button>
       </div>
       <ScopeBar />
@@ -334,14 +335,15 @@ export function Transactions() {
             const l2 = (document.getElementById('bulkL2') as HTMLInputElement)?.value || '';
             if (!l1 && !l2) return;
             const patch: any = { needs_review: false }; if (l1) patch.purpose_l1 = l1; if (l2) patch.purpose_l2 = l2;
-            const ids = [...S.selected]; ids.forEach((id) => { const r = C.db.rows.find((x) => x._id === id); if (r) Object.assign(r, patch); });
+            C.snapshotForBulk(); const ids = [...S.selected]; ids.forEach((id) => { const r = C.db.rows.find((x) => x._id === id); if (r) Object.assign(r, patch); }); C.toast('已批量归类 ' + ids.length + ' 行');
             fetch('/api/rows/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, patch }) }).catch(() => {});
             S.selected.clear(); C.refresh();
           }}>应用</button>
           <button className="ghost" onClick={() => { S.selected.clear(); C.refresh(); }}>取消选择</button>
         </div>
       ) : null}
-      {S.panel ? <FilterPanel /> : null}
+      {C.BULK_UNDO ? <div className="vbar"><span className="mini">已批量归类 · 可撤销</span><button className="ghost" onClick={() => { if (C.undoBulk()) { C.toast('已撤销批量归类'); C.refresh(); } }}>撤销</button><button className="ghost" onClick={() => { C.clearBulkUndo(); C.refresh(); }}>知道了</button></div> : null}
+            {S.panel ? <FilterPanel /> : null}
       <Grid rows={rows} cols={cols} />
       <div className="pager">共 {rows.length} 行 · 第 {S.page + 1}/{pages} 页
         <button className="ghost" disabled={S.page <= 0} onClick={() => { S.page = Math.max(0, S.page - 1); C.refresh(); }}>上一页</button>
@@ -455,7 +457,7 @@ export function Taxonomy() {
   const cur = sel || L1s[0] || '';
   const tags = (l2[cur] || '').split(',').map((x) => x.trim()).filter(Boolean);
   const setTags = (arr: string[]) => setL2((prev) => ({ ...prev, [cur]: arr.join(', ') }));
-  const saveL2 = () => { const m = C.taxL2(); Object.keys(l2).forEach((k) => { m[k] = l2[k].split(',').map((x) => x.trim()).filter(Boolean); }); C.saveJSON(C.TAX_L2_KEY, m); alert('已保存到本机'); };
+  const saveL2 = () => { const m = C.taxL2(); Object.keys(l2).forEach((k) => { m[k] = l2[k].split(',').map((x) => x.trim()).filter(Boolean); }); C.saveJSON(C.TAX_L2_KEY, m); C.toast('已保存到本机'); };
   return (
     <div className="box">
       <div className="view-toolbar">
@@ -492,10 +494,10 @@ export function Rules() {
   const arr = Object.values(m).map((x: any) => { let best = '其他', bn = 0; for (const k in x.l1) if (x.l1[k] > bn) { bn = x.l1[k]; best = k; } return { cp: x.cp, n: x.n, l1: best }; }).sort((a, b) => b.n - a.n);
   return (
     <div className="box">
-      <div className="view-toolbar"><div className="grow" /><button onClick={() => C.exportKb()}>导出知识库</button></div>
+      <div className="view-toolbar"><div className="grow" /><button className="ghost" onClick={() => { location.hash = '#/ai'; }}>智能分类 →</button><button onClick={() => C.exportKb()}>导出知识库</button></div>
       <h2>从复核结果聚合的商户→分类（前 300）</h2>
       <div className="tablewrap"><table><thead><tr><th>商户/对手方</th><th>条数</th><th>主分类</th><th>操作</th></tr></thead><tbody>
-        {arr.slice(0, 300).map((x) => <tr key={x.cp}><td>{x.cp}</td><td className="num">{x.n}</td><td><Badge>{x.l1}</Badge></td><td><button className="ghost" onClick={() => { C.MAPPING_RULES.push({ id: 'r_' + Date.now(), enabled: true, when: { fieldKey: 'counterparty', operator: 'is', value: x.cp }, set: { fieldKey: 'purpose_l1', value: x.l1 } }); C.saveRules(); alert('已转为映射规则：' + x.cp + ' → ' + x.l1 + '（可在「字段/值映射」查看应用）'); }}>转为映射规则</button></td></tr>)}
+        {arr.slice(0, 300).map((x) => <tr key={x.cp}><td>{x.cp}</td><td className="num">{x.n}</td><td><Badge>{x.l1}</Badge></td><td><button className="ghost" onClick={() => { C.MAPPING_RULES.push({ id: 'r_' + Date.now(), enabled: true, when: { fieldKey: 'counterparty', operator: 'is', value: x.cp }, set: { fieldKey: 'purpose_l1', value: x.l1 } }); C.saveRules(); C.toast('已转为映射规则：' + x.cp + ' → ' + x.l1); }}>转为映射规则</button></td></tr>)}
         {!arr.length ? <tr><td colSpan={4} className="hint">暂无数据</td></tr> : null}
       </tbody></table></div>
       <p className="mini">「批量默认、单条例外」：把这些判断沉淀为可移植 JSON，下一批自动率单调上升。</p>
@@ -512,10 +514,10 @@ export function Mapping() {
       <div className="view-toolbar">
         <button onClick={() => { C.MAPPING_RULES.push(C.newRule()); C.saveRules(); C.refresh(); }}>＋ 新增规则</button>
         <button onClick={() => C.refresh()}>预览</button>
-        <button className="primary" onClick={() => { const n = C.mapApply(); alert(n ? '已应用 ' + n + ' 行变更' : '没有可变更的行'); C.refresh(); }}>应用</button>
+        <button className="primary" onClick={() => { const n = C.mapApply(); C.toast(n ? '已应用 ' + n + ' 行变更' : '没有可变更的行'); C.refresh(); }}>应用</button>
         <button onClick={() => { if (C.mapUndo()) { alert('已撤销'); C.refresh(); } else alert('没有可撤销的操作'); }}>撤销</button>
         <button onClick={() => C.mapExport()}>导出规则</button>
-        <button onClick={() => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json'; inp.onchange = () => { const f = inp.files && inp.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { try { const n = C.mapImportPayload(JSON.parse(rd.result)); alert('已导入 ' + n + ' 条规则'); C.refresh(); } catch (e) { alert('JSON 解析失败'); } }; rd.readAsText(f); }; inp.click(); }}>导入规则</button>
+        <button onClick={() => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json'; inp.onchange = () => { const f = inp.files && inp.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { try { const n = C.mapImportPayload(JSON.parse(rd.result)); C.toast('已导入 ' + n + ' 条规则'); C.refresh(); } catch (e) { C.toast('JSON 解析失败'); } }; rd.readAsText(f); }; inp.click(); }}>导入规则</button>
       </div>
       <ScopeBar />
       <div className="box"><h2>映射规则（按顺序，首条命中生效；作用范围 = 上方日期范围）</h2>
@@ -718,12 +720,40 @@ function ReportBudget() {
 
 /* ================= 导出 / 系统 ================= */
 export function ExportView() {
-  return (<div className="box form"><h2>选择目标（出口可插拔）</h2>
-    {['mumu 木木记账', 'firefly Firefly III', 'beancount Beancount', 'review 复核 CSV'].map((t, i) => <label key={t} style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '6px 0', fontSize: 13 }}><input type="checkbox" defaultChecked={i === 0} style={{ width: 'auto' }} /> {t}</label>)}
-    <div style={{ marginTop: 14 }}><button className="primary" onClick={() => C.exportCsv()}>生成并下载</button></div>
-    <p className="mini" style={{ marginTop: 10 }}>全部在本地生成，不上传。命令行等价：<code className="kbd">billkit export --classified build/classified.csv --out build/ --targets firefly</code></p></div>);
+  const [sel, setSel] = useState<Record<string, boolean>>({ mumu: true });
+  const doExport = () => {
+    const targets = C.EXPORT_TARGETS.filter(([k]) => sel[k]).map(([k]) => k);
+    if (!targets.length) { C.toast('请选择至少一个导出目标'); return; }
+    C.exportCsv();
+    C.addExportRecord({ targets, rows: C.db.rows.length, file: 'classified_corrected.csv' });
+    C.toast('已生成并下载 · ' + targets.join(' / '));
+    C.refresh();
+  };
+  return (
+    <div>
+      <div className="box form"><h2>选择目标（出口可插拔）</h2>
+        {C.EXPORT_TARGETS.map(([k, l]) => <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '6px 0', fontSize: 13 }}><input type="checkbox" checked={!!sel[k]} onChange={(e) => setSel((p) => ({ ...p, [k]: e.target.checked }))} style={{ width: 'auto' }} /> {l}</label>)}
+        <div style={{ marginTop: 14 }}><button className="primary" onClick={doExport}>生成并下载</button></div>
+        <p className="mini" style={{ marginTop: 10 }}>全部在本地生成，不上传。命令行等价：<code className="kbd">billkit export --classified build/classified.csv --out build/ --targets firefly</code></p>
+      </div>
+      <ExportHistoryBox />
+    </div>
+  );
 }
-export function Exports() { return <div className="hint">导出记录在 CLI 侧写入 build/；工作台内导出即时下载、不留台账（纯本地不留痕）。</div>; }
+export function Exports() { return <ExportHistoryBox />; }
+function ExportHistoryBox() {
+  const h = C.loadExportHistory();
+  return (
+    <div className="box"><h2>导出历史（本机）</h2>
+      {h.length ? (
+        <div className="tablewrap"><table><thead><tr>{['时间', '目标', '条数', '文件'].map((c) => <th key={c}>{c}</th>)}</tr></thead><tbody>
+          {h.map((r: any, i: number) => <tr key={i}><td>{C.stamp(new Date(r.time).toISOString())}</td><td>{(r.targets || []).join(' / ')}</td><td className="num">{r.rows || 0}</td><td>{r.file || ''}</td></tr>)}
+        </tbody></table></div>
+      ) : <div className="hint">还没有导出记录。上面选择目标后生成一次即可。</div>}
+      <p className="mini">记录只存在本机浏览器，不上传；清除浏览器数据会一并清除。</p>
+    </div>
+  );
+}
 
 export function Settings() {
   const views = C.allViews();

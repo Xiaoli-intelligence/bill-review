@@ -13,7 +13,7 @@ export function Sidebar({ route, onNavigate, open, onClose }: { route: string; o
             <div className="grp" key={g.group}>
               <div className="gl">{g.group}</div>
               {g.items.map(([r, l, ic]) => (
-                <div key={r} className={'item' + (act === r ? ' on' : '')} onClick={() => { onNavigate(r); onClose(); }}>
+                <div key={r} className={'item' + (act === r ? ' on' : '')} role="button" tabIndex={0} aria-current={act === r ? 'page' : undefined} onClick={() => { onNavigate(r); onClose(); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { onNavigate(r); onClose(); } }}>
                   <Icon name={ic} size={16} />
                   <span className="lbl">{l}</span>
                 </div>

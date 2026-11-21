@@ -2,6 +2,7 @@ import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import * as C from './lib/core';
 import { Sidebar, Topbar, titleFor } from './layout';
 import { Views } from './views';
+import { Toaster } from './ui';
 
 function getRoute(): string {
   const h = location.hash.replace(/^#\/?/, '');
@@ -83,6 +84,24 @@ function AuthGate({ msg }: { msg: string }) {
   );
 }
 
+
+class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { err: any }> {
+  constructor(props: any) { super(props); this.state = { err: null }; }
+  static getDerivedStateFromError(err: any) { return { err }; }
+  render() {
+    if (this.state.err) {
+      return (
+        <div className="hint" style={{ padding: 40 }}>
+          <div style={{ fontWeight: 600, marginBottom: 8 }}>这个视图出错了</div>
+          <div className="mini" style={{ marginBottom: 12 }}>{String(this.state.err && this.state.err.message || this.state.err)}</div>
+          <button className="primary" onClick={() => location.reload()}>重新加载</button>
+        </div>
+      );
+    }
+    return this.props.children as any;
+  }
+}
+
 export function App() {
   useSyncExternalStore(C.subscribe, C.getVersion, C.getVersion);
   const auth = useAuth();
@@ -120,8 +139,9 @@ export function App() {
       <Sidebar route={route} open={drawer} onClose={() => setDrawer(false)} onNavigate={(r) => { location.hash = '#/' + r; }} />
       <section className="main">
         <Topbar title={titleFor(route)} onMenu={() => setDrawer(true)} user={C.WB_USER} />
-        <div className="content"><Views route={route} /></div>
+        <div className="content"><ErrorBoundary><Views route={route} /></ErrorBoundary></div>
       </section>
+      <Toaster />
     </div>
   );
 }

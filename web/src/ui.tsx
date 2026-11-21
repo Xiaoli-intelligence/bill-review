@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import * as C from './lib/core';
 
 /* ---------- 图标 ---------- */
@@ -86,4 +86,13 @@ export function DataTable({ cols, children }: { cols: string[]; children: React.
     React.createElement('thead', null, React.createElement('tr', null, cols.map((c, i) => React.createElement('th', { key: i }, c)))),
     React.createElement('tbody', null, children),
   ));
+}
+
+
+/* ---------- P3：全局 toast 容器 ---------- */
+export function Toaster() {
+  useSyncExternalStore(C.subscribeToasts, C.getToastVersion);
+  const list = C.getToasts();
+  return React.createElement('div', { className: 'toaster', role: 'status', 'aria-live': 'polite' },
+    list.map((t: any) => React.createElement('div', { className: 'toast', key: t.id }, t.msg)));
 }
