@@ -16,7 +16,7 @@ import argparse, json, os, sys
 
 from . import __version__
 from .core import (classify_rows, read_csv, write_classified, compute_stats, dedupe_rows,
-                   cross_source_dedupe, repair_classification)
+                   cross_source_dedupe, repair_classification, resolve_duplicates)
 from . import adapters, exporters, classify_ai
 from .knowledge import load_knowledge, save_knowledge, learn_from_rows
 from . import batch as batchmod
@@ -53,6 +53,17 @@ def _load_db_rows(db):
         return [json.loads(r[0]) for r in con.execute("SELECT json FROM rows ORDER BY dt")]
     finally:
         con.close()
+
+
+def _write_db_rows(db, rows):
+    """备份后把行写回库（重建 rows + kv 元信息）。"""
+    import shutil
+    from . import workbench
+    from .server import store
+    db = db or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'build', 'billkit.db')
+    shutil.copy2(db, db + '.bak')
+    clean = [{k: v for k, v in r.items() if not k.startswith('_dup')} for r in rows]
+    store.ingest(db, workbench.build_dataset(clean), account='local')
 
 
 def build_parser():
@@ -105,6 +116,7 @@ def build_parser():
     rc.add_argument('--db', default=None, help='SQLite 库（默认 build/billkit.db）')
     rc.add_argument('--classified', default=None, help='已分类 CSV')
     rc.add_argument('--input', nargs='+', default=None, help='原始账单文件')
+    rc.add_argument('--fix', action='store_true', help='自动去重高置信重复（仅 --db 时写回，先备份）')
     rc.add_argument('--json', action='store_true')
 
     lr = sub.add_parser('learn', help='把复核结果沉淀进商户知识库')
@@ -208,6 +220,7 @@ def dispatch(ns):
         return 0
     if ns.cmd == 'reconcile':
         from .reconcile import reconcile, format_report
+        from_db = not ns.classified and not ns.input
         if ns.classified:
             rows = read_csv(ns.classified)
         elif ns.input:
@@ -217,6 +230,17 @@ def dispatch(ns):
                 rows.extend(classify_rows(r))
         else:
             rows = _load_db_rows(ns.db)
+        if ns.fix:
+            kept, duprep = resolve_duplicates(rows)
+            st = duprep['stats']
+            rows = kept
+            if from_db:
+                _write_db_rows(ns.db, rows)
+            print("已自动去重：%d 笔 / %.2f 元（同源 %d、通道 %d、同品牌 %d；模糊保留 %d 笔待复核）%s" % (
+                st['auto_count'], st['auto_amount'],
+                st['by_tier'].get('same_source', 0), st['by_tier'].get('cross_channel', 0),
+                st['by_tier'].get('cross_merchant', 0), st['ambiguous_count'],
+                '（已写回库）' if from_db else ''))
         rep = reconcile(rows)
         if ns.json:
             print(json.dumps(rep, ensure_ascii=False, indent=2))

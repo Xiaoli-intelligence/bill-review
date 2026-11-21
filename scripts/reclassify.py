@@ -82,9 +82,14 @@ def main():
         print(f"    + {_amt(r):>10,.2f}  {r.get('datetime','')[:10]}  {r.get('counterparty','')[:34]}  → {r.get('purpose_l2')}")
     print("   新增收入合计：%.2f" % sum(_amt(r) for r in added))
 
-    rows, dup = core.dedupe_rows(rows)
-    rows, cross = core.cross_source_dedupe(rows)
-    print(f"\n② 跨源去重（工行+招行 vs 微信/支付宝，同额同日）：内部去重 {dup} 条，跨源 {cross} 条")
+    rows, duprep = core.resolve_duplicates(rows)
+    st = duprep['stats']
+    print("\n② 自动去重：删除 %d 笔 / %.2f 元（同源 %d、通道 %d、同品牌 %d）；模糊保留 %d 笔 / %.2f 元待复核" % (
+        st['auto_count'], st['auto_amount'],
+        st['by_tier'].get('same_source', 0), st['by_tier'].get('cross_channel', 0),
+        st['by_tier'].get('cross_merchant', 0), st['ambiguous_count'], st['ambiguous_amount']))
+    for r in sorted(duprep['removed'], key=lambda x: -_amt(x))[:8]:
+        print(f"    - {_amt(r):>10,.2f}  {r.get('datetime','')[:10]}  [{r.get('_dup_tier')}]  {r.get('counterparty','')[:30]}")
 
     print("\n== 修复后 =="); inc2, exp2 = report('修', rows)
     print(f"\n净流出：{bi-be:+,.2f} → {inc2-exp2:+,.2f}（跨约 4.5 年）")
@@ -93,6 +98,22 @@ def main():
     csv_rows = [{k: v for k, v in r.items() if k != '_rowid'} for r in rows]
     core.write_classified(csv_rows, ns.outdir)
     print("已写修复后 classified.csv ->", os.path.join(ns.outdir, 'classified.csv'))
+    # 去重审计（可回查/可复核）
+    if duprep['removed'] or duprep['ambiguous']:
+        import csv as _csv
+        ap = os.path.join(ns.outdir, 'dedupe_audit.csv')
+        with open(ap, 'w', newline='', encoding='utf-8-sig') as f:
+            w = _csv.writer(f)
+            w.writerow(['tier', 'datetime', 'amount', 'source', 'counterparty', 'dup_of_source', 'dup_of_counterparty', 'dup_of_datetime'])
+            for r in duprep['removed']:
+                o = r.get('_dup_of') or {}
+                w.writerow([r.get('_dup_tier'), r.get('datetime'), _amt(r), r.get('source'), r.get('counterparty'),
+                            o.get('source'), o.get('counterparty'), o.get('datetime')])
+            for r in duprep['ambiguous']:
+                o = r.get('_dup_of') or {}
+                w.writerow(['ambiguous(保留)', r.get('datetime'), _amt(r), r.get('source'), r.get('counterparty'),
+                            o.get('source'), o.get('counterparty'), o.get('datetime')])
+        print("去重审计 ->", ap)
 
     if ns.write:
         bak = write_db(ns.db, rows)

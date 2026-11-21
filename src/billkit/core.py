@@ -14,6 +14,7 @@ __all__ = [
     "src_account", "kw_lookup", "dedupe_rows", "cross_source_dedupe",
     "repair_classification", "is_income_payer", "income_kind", "BANK_REMITTANCE_IN",
     "REMITTANCE_CATS", "is_self_or_platform", "is_org", "cross_source_dedupe_audit",
+    "resolve_duplicates",
 ]
 
 TAXONOMY = ['餐饮','交通出行','购物日用','居住','生活服务','娱乐休闲','医疗健康',
@@ -424,11 +425,53 @@ def write_classified(rows, outdir):
     return path
 
 
-def cross_source_dedupe_audit(rows, bank=('icbc', 'cmb'), wallet=('wechat', 'alipay'), days=1):
-    """跨源去重的可审计版本：返回 (保留行, 被丢弃的 bank 行列表[含 _dup_of 说明])。
+# 支付通道/清算方关键词：银行流水里的这类对手方 = 微信/支付宝等钱包的卡扣记账，必与钱包账单重叠。
+_CHANNEL_KW = ('财付通', '支付宝', '微信转账', '微信红包', '网联', '银联', '快捷支付', '支付科技', '汇付',
+               '电子商务交易资金', '待清算', '滴滴支付技术', '三快在线', '骑安科技', '滴滴出行', '美团支付',
+               '通联', '富友', '连连', '支付服务', '微众银行', '中金支付', '易宝支付')
+# 商户品牌词：银行与钱包两侧对手名不同，但含同一品牌词即视为同一笔。
+_MERCHANT_TOKENS = ('小店', '拼多多', '麦当劳', '瑞幸', '滴滴', '美团', '铁路', '星巴克', '海底捞',
+                    '肯德基', '淘宝', '京东', '天猫', '盒马', '永辉', '沃尔玛', '屈臣氏', '名创优品', '肯德')
 
-    匹配规则：同金额（绝对值相同）+ 同日（±days）+ 同为 expense/income；
-    命中则丢银行行、留钱包行（钱包有商户/分类明细）。中性账户互转不参与。
+
+def _is_channel_cp(cp):
+    s = _norm(cp)
+    return any(k in s for k in _CHANNEL_KW)
+
+
+def _cp_related(a, b):
+    a, b = _norm(a), _norm(b)
+    if not a or not b:
+        return False
+    if a in b or b in a:
+        return True
+    return any(t in a and t in b for t in _MERCHANT_TOKENS)
+
+
+def _same_source_key(r):
+    """同源去重键：优先交易单号；无单号用 (时间,金额,类型,对手方) 签名。"""
+    src = r.get('source')
+    tid = (r.get('transaction_id') or '').strip()
+    if tid:
+        return ('tid', src, tid)
+    return ('sig', src, (r.get('datetime') or '')[:19], round(_amt(r.get('amount')), 2),
+            r.get('type'), (r.get('counterparty') or '').strip())
+
+
+def resolve_duplicates(rows, day_tolerance=1):
+    """分层去重：**默认只自动删除高置信重复**，模糊的保留并报告，绝不误删真账。
+
+    第 1 层 同源精确重复：同一 (source, 交易单号) 或 (时间,金额,类型,对手方) 出现多次
+              （典型：相邻两期导出文件有重叠）→ 删后续。
+    第 2 层 跨源卡扣重复：银行行（icbc/cmb）与钱包行（wechat/alipay）金额相同、日期相近、
+              同为 支出/收入；且满足——
+                · 银行对手方是支付通道/清算方（财付通/支付宝/网联/银联/滴滴支付技术…）→ 高置信，删银行行；
+                · 或两侧对手方同品牌（名称互相包含 / 同品牌词，如 拼多多、麦当劳、视频号小店≈微信小店）→ 删银行行；
+                · 否则判为**模糊**：不删，进 ambiguous 交人工复核（多半是同额同日的巧合，删了就错）。
+
+    返回 (kept, report)：
+      report = {'removed':[{…,_dup_tier}], 'ambiguous':[{…,_dup_of}], 'stats':{auto_count/auto_amount/ambiguous_count/…}}
+    幂等：对已去重的数据再跑，removed 为空。
     """
     from datetime import date
 
@@ -438,36 +481,85 @@ def cross_source_dedupe_audit(rows, bank=('icbc', 'cmb'), wallet=('wechat', 'ali
         except Exception:
             return None
 
+    rows = list(rows)
+    # 第 1 层：同源精确重复
+    seen = set()
+    stage = []
+    removed = []
+    for r in rows:
+        k = _same_source_key(r)
+        if k in seen:
+            rr = dict(r)
+            rr['_dup_tier'] = 'same_source'
+            removed.append(rr)
+            continue
+        seen.add(k)
+        stage.append(r)
+
+    # 第 2 层：跨源卡扣重复
+    wallet = ('wechat', 'alipay')
+    bank = ('icbc', 'cmb')
     widx = defaultdict(list)
-    for r in rows:
+    for r in stage:
         if r.get('source') in wallet and r.get('type') in ('expense', 'income'):
-            a = round(abs(float(r.get('amount') or 0)), 2)
+            a = round(_amt(r.get('amount')), 2)
             d = _d(r.get('datetime') or '')
             if a > 0 and d:
-                widx[a].append((d, r))
-    kept, dropped = [], []
-    for r in rows:
-        if (r.get('source') in bank and r.get('type') in ('expense', 'income')):
-            a = round(abs(float(r.get('amount') or 0)), 2)
+                widx[(a, r.get('type'))].append((d, r))
+    kept = []
+    ambiguous = []
+    for r in stage:
+        matched = None
+        if (r.get('source') in bank and r.get('type') in ('expense', 'income')
+                and _amt(r.get('amount')) > 0 and _d(r.get('datetime') or '')):
+            a = round(_amt(r.get('amount')), 2)
             d = _d(r.get('datetime') or '')
-            match = None
-            if a > 0 and d:
-                for wd, wr in widx.get(a, []):
-                    if abs((d - wd).days) <= days:
-                        match = wr
-                        break
-            if match is not None:
-                rr = dict(r)
-                rr['_dup_of'] = {'source': match.get('source'), 'counterparty': match.get('counterparty'),
-                                 'datetime': match.get('datetime'), 'amount': match.get('amount')}
-                dropped.append(rr)
+            for wd, wr in widx.get((a, r.get('type')), []):
+                if abs((d - wd).days) <= day_tolerance:
+                    matched = wr
+                    break
+        if matched is not None:
+            rr = dict(r)
+            rr['_dup_of'] = {'source': matched.get('source'), 'counterparty': matched.get('counterparty'),
+                             'datetime': matched.get('datetime'), 'amount': matched.get('amount')}
+            if _is_channel_cp(r.get('counterparty')):
+                rr['_dup_tier'] = 'cross_channel'
+                removed.append(rr)
                 continue
+            if _cp_related(r.get('counterparty'), matched.get('counterparty')):
+                rr['_dup_tier'] = 'cross_merchant'
+                removed.append(rr)
+                continue
+            rr['_dup_tier'] = 'ambiguous'
+            ambiguous.append(rr)
         kept.append(r)
-    return kept, dropped
+
+    def _sum(lst):
+        return round(sum(_amt(x.get('amount')) for x in lst), 2)
+
+    report = {
+        'removed': removed,
+        'ambiguous': ambiguous,
+        'stats': {
+            'auto_count': len(removed), 'auto_amount': _sum(removed),
+            'ambiguous_count': len(ambiguous), 'ambiguous_amount': _sum(ambiguous),
+            'by_tier': dict(Counter(x['_dup_tier'] for x in removed)),
+        },
+    }
+    return kept, report
+
+
+def cross_source_dedupe_audit(rows, bank=('icbc', 'cmb'), wallet=('wechat', 'alipay'), days=1):
+    """跨源去重（可审计）：返回 (保留行, 被自动删除的行列表[含 _dup_tier/_dup_of])。
+
+    内部用分层 resolve_duplicates：只自动删除高置信重复，模糊的保留（不在此返回）。
+    """
+    kept, rep = resolve_duplicates(rows, day_tolerance=days)
+    return kept, rep['removed']
 
 
 def cross_source_dedupe(rows, bank=('icbc', 'cmb'), wallet=('wechat', 'alipay'), days=1):
-    """跨源去重（返回 保留行, 丢弃数）。规则见 cross_source_dedupe_audit。"""
+    """跨源去重（返回 保留行, 自动删除数）。规则见 resolve_duplicates。"""
     kept, dropped = cross_source_dedupe_audit(rows, bank=bank, wallet=wallet, days=days)
     return kept, len(dropped)
 

@@ -14,7 +14,7 @@
 """
 import json
 
-from .core import REMITTANCE_CATS, cross_source_dedupe_audit, is_income_payer, looks_invest_or_interest
+from .core import REMITTANCE_CATS, is_income_payer, looks_invest_or_interest, resolve_duplicates
 
 
 def _amt(r):
@@ -75,10 +75,12 @@ def reconcile(rows):
     pending = [r for r in rows if (r.get('purpose_l2') == '待确认收入')]
     pending_sum = sum(_amt(r) for r in pending)
 
-    # 3) 疑似重复支出：仍存在的跨源重复对
-    _kept, dup_rows = cross_source_dedupe_audit(rows)
-    dup_exp = [r for r in dup_rows if r.get('type') == 'expense']
+    # 3) 疑似重复支出：可自动消除的高置信重复 + 需人工的模糊重叠
+    _kept, duprep = resolve_duplicates(rows)
+    dup_exp = [r for r in duprep['removed'] if r.get('type') == 'expense']
     dup_sum = sum(_amt(r) for r in dup_exp)
+    amb_exp = [r for r in duprep['ambiguous'] if r.get('type') == 'expense']
+    amb_sum = sum(_amt(r) for r in amb_exp)
 
     checks = []
     if hidden_sum > 0:
@@ -89,10 +91,18 @@ def reconcile(rows):
                                   'amount': _amt(r)} for r in sorted(hidden, key=lambda x: -_amt(x))[:20]]})
     if dup_sum > 0:
         checks.append({'level': 'warn', 'code': 'expense_duplicated',
-                       'title': '疑似重复支出', 'amount': round(dup_sum, 2), 'count': len(dup_exp),
-                       'hint': '银行卡通道扣款与微信/支付宝账单同额同日，同一笔被算两次；应去重。',
+                       'title': '疑似重复支出（可自动消除）', 'amount': round(dup_sum, 2), 'count': len(dup_exp),
+                       'hint': '银行卡通道扣款与微信/支付宝账单同额同日，同一笔被算两次；可自动去重。',
                        'items': [{'datetime': r.get('datetime'), 'counterparty': r.get('counterparty'),
-                                  'amount': _amt(r), 'dup_of': r.get('_dup_of')} for r in sorted(dup_exp, key=lambda x: -_amt(x))[:20]]})
+                                  'amount': _amt(r), 'dup_of': r.get('_dup_of'), 'tier': r.get('_dup_tier')}
+                                 for r in sorted(dup_exp, key=lambda x: -_amt(x))[:20]]})
+    if amb_sum > 0:
+        checks.append({'level': 'info', 'code': 'expense_duplicate_ambiguous',
+                       'title': '疑似重复支出（需人工确认）', 'amount': round(amb_sum, 2), 'count': len(amb_exp),
+                       'hint': '同额同日但对手方对不上，可能是巧合，也可能是同类消费；不自动删，请复核。',
+                       'items': [{'datetime': r.get('datetime'), 'counterparty': r.get('counterparty'),
+                                  'amount': _amt(r), 'dup_of': r.get('_dup_of')}
+                                 for r in sorted(amb_exp, key=lambda x: -_amt(x))[:20]]})
     if pending_sum > 0:
         checks.append({'level': 'info', 'code': 'income_pending',
                        'title': '待确认收入', 'amount': round(pending_sum, 2), 'count': len(pending),
@@ -111,6 +121,7 @@ def reconcile(rows):
                    'neutral': round(neu, 2), 'net': round(net, 2), 'rows': len(rows)},
         'healthy': healthy,
         'checks': checks,
+        'auto_fixable': {'duplicates': len(dup_exp), 'amount': round(dup_sum, 2)},
     }
 
 

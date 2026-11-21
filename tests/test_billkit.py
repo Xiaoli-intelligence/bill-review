@@ -455,7 +455,8 @@ def test_merchant_dict_rules():
 def test_cross_source_dedupe():
     rows = [
         {'source': 'wechat', 'amount': '100.00', 'datetime': '2026-06-01 12:00:00', 'type': 'expense'},
-        {'source': 'cmb', 'amount': '100.00', 'datetime': '2026-06-02', 'type': 'expense'},
+        {'source': 'cmb', 'amount': '100.00', 'datetime': '2026-06-02', 'type': 'expense',
+         'counterparty': '财付通支付科技有限公司'},
         {'source': 'cmb', 'amount': '200.00', 'datetime': '2026-06-02', 'type': 'expense'},
     ]
     kept, dropped = core.cross_source_dedupe(rows)
@@ -496,13 +497,33 @@ def test_cross_source_dedupe_icbc():
     # 工行卡扣款的微信/支付宝消费，与钱包账单同额同日 → 丢工行、留钱包
     rows = [
         {'source': 'alipay', 'amount': '22999.00', 'datetime': '2026-05-06 10:00:00', 'type': 'expense'},
-        {'source': 'icbc', 'amount': '22999.00', 'datetime': '2026-05-06 10:00:05', 'type': 'expense'},
+        {'source': 'icbc', 'amount': '22999.00', 'datetime': '2026-05-06 10:00:05', 'type': 'expense',
+         'counterparty': '支付宝（中国）网络技术有限公司'},
         {'source': 'icbc', 'amount': '500.00', 'datetime': '2026-05-06 11:00:00', 'type': 'expense'},
     ]
     kept, dropped = core.cross_source_dedupe(rows)
     assert dropped == 1 and len(kept) == 2, (dropped, len(kept))
     assert not any(r['source'] == 'icbc' and r['amount'] == '22999.00' for r in kept)
     assert any(r['source'] == 'icbc' and r['amount'] == '500.00' for r in kept)
+
+
+def test_resolve_duplicates_tiers():
+    rows = [
+        # 同源同交易单号重复（相邻两期导出重叠）
+        {'source': 'wechat', 'transaction_id': 'T1', 'amount': '50', 'datetime': '2025-01-01', 'type': 'expense', 'counterparty': 'A'},
+        {'source': 'wechat', 'transaction_id': 'T1', 'amount': '50', 'datetime': '2025-01-01', 'type': 'expense', 'counterparty': 'A'},
+        # 跨源通道重复
+        {'source': 'alipay', 'amount': '88', 'datetime': '2025-02-01', 'type': 'expense', 'counterparty': '某店'},
+        {'source': 'icbc', 'amount': '88', 'datetime': '2025-02-01', 'type': 'expense', 'counterparty': '支付宝（中国）网络技术有限公司'},
+        # 模糊（同额同日但对手对不上）→ 保留
+        {'source': 'wechat', 'amount': '66', 'datetime': '2025-03-01', 'type': 'expense', 'counterparty': '甲'},
+        {'source': 'icbc', 'amount': '66', 'datetime': '2025-03-01', 'type': 'expense', 'counterparty': '乙'},
+    ]
+    kept, rep = core.resolve_duplicates(rows)
+    st = rep['stats']
+    assert st['by_tier'].get('same_source', 0) == 1, st
+    assert st['by_tier'].get('cross_channel', 0) == 1, st
+    assert st['ambiguous_count'] == 1 and len(kept) == 4, (st, len(kept))
 
 
 def test_repair_classification():
@@ -581,7 +602,7 @@ def main():
              test_knowledge_compounding, test_batch_idempotent_and_diff, test_incremental_filter,
              test_dedupe, test_export_targets, test_profile_targets, test_cli_exit_codes,
              test_icbc_adapter_csv, test_cmb_adapter_csv, test_excel_roundtrip, test_gbk_alipay,
-             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_workbench_dataset, test_make_workbench, test_education_false_positive, test_income_scholarship, test_campus_rules, test_own_account_transfer_neutral, test_webuild, test_server_health, test_flyway_migrations, test_merchant_dict_rules, test_cross_source_dedupe, test_merchant_dict_new_batch, test_income_from_company_remittance, test_cross_source_dedupe_icbc, test_repair_classification, test_income_sources_config, test_unknown_org_inflow_to_review, test_remittance_direction_aware, test_reconcile_detects, test_reconcile_clean]
+             test_mapping_adapter, test_cli_mapping, test_firefly_conformance, test_firefly_live_import_stub, test_hongbao_refund, test_make_review, test_workbench_dataset, test_make_workbench, test_education_false_positive, test_income_scholarship, test_campus_rules, test_own_account_transfer_neutral, test_webuild, test_server_health, test_flyway_migrations, test_merchant_dict_rules, test_cross_source_dedupe, test_merchant_dict_new_batch, test_income_from_company_remittance, test_cross_source_dedupe_icbc, test_repair_classification, test_resolve_duplicates_tiers, test_income_sources_config, test_unknown_org_inflow_to_review, test_remittance_direction_aware, test_reconcile_detects, test_reconcile_clean]
     passed = 0
     for t in tests:
         t()
