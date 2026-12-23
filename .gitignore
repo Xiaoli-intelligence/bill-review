@@ -21,3 +21,14 @@ web/node_modules/
 !web/dist/
 !web/dist/**
 web/.npmcache/
+
+# 本机缓存、凭据与临时产物
+/.local
+/.worktrees
+/.pnpm-store
+xcrun_db
+.env
+.env.local
+.env.*.local
+!.env.example
+!.env.template
