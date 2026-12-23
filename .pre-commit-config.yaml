@@ -1,0 +1,10 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ctx-drift
+        name: 文档↔代码地图漂移门禁（地图过期即失败）
+        entry: >-
+          bash -c 'K="${CTX_KIT:-$HOME/Desktop/All in one Data/01_PROJECTS/My personal agent/上下文治理包}"; python3 "$K/scripts/check_drift.py" --root . --map docs/agents/repo-map.json --strict-on-stale'
+        language: system
+        pass_filenames: false
+        files: '\.(py|ts|tsx|js|jsx|go|rs|java|rb|php|vue)$'

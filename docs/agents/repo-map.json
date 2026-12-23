@@ -1,0 +1,283 @@
+{
+ "generated_at": "2026-12-15 15:18:29",
+ "root": ".",
+ "schema": 3,
+ "command": "python3 \"$CTX_KIT/bin/ctx\" map --root . --out docs/agents",
+ "tree_hash": "1b9a990380408e27045044eaa027de3e7b8701280a190ca6f200abade86d7e02",
+ "file_count": 57,
+ "total_bytes": 648832,
+ "lang_counts": {
+  "Python": 45,
+  "Shell": 1,
+  "TS": 3,
+  "JS": 3,
+  "TSX": 5
+ },
+ "dirs": [
+  {
+   "dir": "src",
+   "files": 36,
+   "bytes": 148390,
+   "can_edit": "查项目约定"
+  },
+  {
+   "dir": "web",
+   "files": 11,
+   "bytes": 438535,
+   "can_edit": "查项目约定"
+  },
+  {
+   "dir": "scripts",
+   "files": 9,
+   "bytes": 28282,
+   "can_edit": "查项目约定"
+  },
+  {
+   "dir": "tests",
+   "files": 1,
+   "bytes": 33625,
+   "can_edit": "查项目约定"
+  }
+ ],
+ "entry_points": [
+  "src/billkit/__main__.py",
+  "src/billkit/cli.py",
+  "src/billkit/server/app.py",
+  "web/src/js/app.js"
+ ],
+ "hubs": [
+  {
+   "file": "src/billkit/core.py",
+   "imported_by": 7
+  },
+  {
+   "file": "src/billkit/adapters/base.py",
+   "imported_by": 6
+  },
+  {
+   "file": "src/billkit/server/__init__.py",
+   "imported_by": 5
+  },
+  {
+   "file": "src/billkit/__init__.py",
+   "imported_by": 4
+  },
+  {
+   "file": "src/billkit/server/config.py",
+   "imported_by": 4
+  },
+  {
+   "file": "web/src/lib/core.ts",
+   "imported_by": 4
+  },
+  {
+   "file": "web/src/ui.tsx",
+   "imported_by": 3
+  },
+  {
+   "file": "src/billkit/knowledge.py",
+   "imported_by": 2
+  },
+  {
+   "file": "src/billkit/reconcile.py",
+   "imported_by": 2
+  },
+  {
+   "file": "src/billkit/batch.py",
+   "imported_by": 1
+  },
+  {
+   "file": "src/billkit/cli.py",
+   "imported_by": 1
+  },
+  {
+   "file": "src/billkit/income_sources.py",
+   "imported_by": 1
+  },
+  {
+   "file": "src/billkit/merchant_dict.py",
+   "imported_by": 1
+  },
+  {
+   "file": "src/billkit/adapters/cmb_pdf.py",
+   "imported_by": 1
+  },
+  {
+   "file": "src/billkit/adapters/mapping.py",
+   "imported_by": 1
+  }
+ ],
+ "key_file_symbols": {
+  "src/billkit/core.py": [
+   "_norm",
+   "is_self_or_platform",
+   "is_org",
+   "is_income_payer",
+   "income_kind",
+   "looks_invest_or_interest",
+   "kw_lookup",
+   "campus_rule",
+   "src_account",
+   "_amt",
+   "classify_rows",
+   "read_csv",
+   "_cols",
+   "write_classified",
+   "_is_channel_cp",
+   "_cp_related",
+   "_same_source_key",
+   "resolve_duplicates",
+   "cross_source_dedupe_audit",
+   "cross_source_dedupe",
+   "_adapter_direction",
+   "repair_classification",
+   "dedupe_rows",
+   "compute_stats"
+  ],
+  "src/billkit/adapters/base.py": [
+   "clean",
+   "norm_dt",
+   "parse_amount",
+   "parse_signed",
+   "valid_dt",
+   "looks_number",
+   "map_type",
+   "original"
+  ],
+  "src/billkit/server/__init__.py": [],
+  "src/billkit/__init__.py": [],
+  "src/billkit/server/config.py": [
+   "env"
+  ],
+  "web/src/lib/core.ts": [
+   "AnyObj",
+   "WB",
+   "TAX",
+   "FIELDS",
+   "FMAP",
+   "PROD_HOST",
+   "WB_USER",
+   "setUser",
+   "db",
+   "loadJSON",
+   "saveJSON",
+   "PKEY",
+   "VKEY",
+   "RULE_KEY",
+   "TAX_L1_CUSTOM_KEY",
+   "TAX_L2_KEY",
+   "PREFS",
+   "SAVED_VIEWS",
+   "saveViews",
+   "MAPPING_RULES",
+   "saveRules",
+   "setMappingRules",
+   "taxCustomL1",
+   "saveCustomL1",
+   "taxL1",
+   "addCustomL1",
+   "delCustomL1",
+   "isCustomL1",
+   "baseL2",
+   "taxL2",
+   "taxL2All",
+   "mergedFieldOptions",
+   "money",
+   "money0",
+   "stamp",
+   "monthLabel",
+   "pct",
+   "isReview",
+   "DEFAULT_HIDDEN",
+   "subscribe"
+  ],
+  "web/src/ui.tsx": [
+   "Icon",
+   "Btn",
+   "KpiGrid",
+   "Badge",
+   "Chip",
+   "EmptyState",
+   "Bars",
+   "LineChart",
+   "sx",
+   "sy",
+   "DataTable",
+   "Toaster"
+  ],
+  "src/billkit/knowledge.py": [
+   "load_knowledge",
+   "save_knowledge",
+   "learn_from_rows"
+  ],
+  "src/billkit/reconcile.py": [
+   "_amt",
+   "_direction",
+   "reconcile",
+   "format_report"
+  ],
+  "src/billkit/batch.py": [
+   "file_sha256",
+   "datetime_window",
+   "make_manifest",
+   "write_manifest",
+   "read_manifest",
+   "filter_incremental",
+   "diff_manifests"
+  ],
+  "src/billkit/cli.py": [
+   "_emit_json_or_human",
+   "_load_input",
+   "_mapping",
+   "_load_db_rows",
+   "_write_db_rows",
+   "build_parser",
+   "_targets",
+   "_apply_profile",
+   "dispatch",
+   "_cmd_all",
+   "_err",
+   "main"
+  ],
+  "src/billkit/income_sources.py": [
+   "normalize",
+   "_repo_profiles_path",
+   "load_income_sources",
+   "match_income_source"
+  ],
+  "src/billkit/merchant_dict.py": [
+   "merchant_lookup"
+  ],
+  "src/billkit/adapters/cmb_pdf.py": [
+   "parse"
+  ],
+  "src/billkit/adapters/mapping.py": [
+   "parse_with_mapping"
+  ],
+  "src/billkit/__main__.py": [],
+  "src/billkit/server/app.py": [
+   "_load_rows",
+   "Handler",
+   "run"
+  ],
+  "web/src/js/app.js": [
+   "loadJSON",
+   "saveJSON",
+   "taxCustomL1",
+   "saveCustomL1",
+   "taxL1",
+   "addCustomL1",
+   "delCustomL1",
+   "isCustomL1",
+   "baseL2",
+   "taxL2All",
+   "mergedFieldOptions",
+   "renderTabs",
+   "navActive",
+   "ensureEnhanceStyle",
+   "apiPost",
+   "esc",
+   "bootAuth"
+  ]
+ }
+}

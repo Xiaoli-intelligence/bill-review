@@ -52,3 +52,7 @@
 - **可校验**：`python3 scripts/verify_memory.py` 检查本索引与记忆文件一致，已并入 `scripts/verify.sh`。
 - **公共文档不写失败叙事**：教训、作废版本只进 `.local/`。
 - 记忆索引：[docs/06-memory/README.md](docs/06-memory/README.md)。
+
+<!-- ctx:agents-map:begin -->
+查模块入口和引用时看[仓库地图](docs/agents/repo-map.md)，按当前源码复核。
+<!-- ctx:agents-map:end -->
