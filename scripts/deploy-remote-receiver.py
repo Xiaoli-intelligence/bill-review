@@ -58,16 +58,21 @@ def main():
                     if r.status == 200: healthy = True; break
             except Exception: time.sleep(1)
         if not healthy: die('candidate health 未通过')
-        old = CADDY.read_text(); backup = CADDY.with_name(CADDY.name + '.bak-' + time.strftime('%Y%m%d-%H%M%S')); shutil.copy2(CADDY, backup)
-        new = old.replace(f'127.0.0.1:{OLD_PORT}', f'127.0.0.1:{NEW_PORT}')
-        if new == old: die('未找到既有 8790 upstream')
-        tmp = CADDY.with_name(CADDY.name + '.new'); tmp.write_text(new); os.chmod(tmp, 0o644); os.replace(tmp, CADDY)
+        old = CADDY.read_text(); backup = None
+        if f'127.0.0.1:{NEW_PORT}' in old and f'127.0.0.1:{OLD_PORT}' not in old:
+            new = old
+        else:
+            new = old.replace(f'127.0.0.1:{OLD_PORT}', f'127.0.0.1:{NEW_PORT}')
+            if new == old: die('未找到 8790 或已知 8791 upstream')
+            backup = CADDY.with_name(CADDY.name + '.bak-' + time.strftime('%Y%m%d-%H%M%S')); shutil.copy2(CADDY, backup)
+            tmp = CADDY.with_name(CADDY.name + '.new'); tmp.write_text(new); os.chmod(tmp, 0o644); os.replace(tmp, CADDY)
         try:
             run('caddy', 'validate', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile'); run('systemctl', 'reload', 'caddy')
             with urllib.request.urlopen('https://billkit.finlaw.cloud/api/health', timeout=20) as r:
                 if r.status != 200: raise RuntimeError(r.status)
         except Exception:
-            shutil.copy2(backup, CADDY); run('systemctl', 'reload', 'caddy', check=False); raise
+            if backup is not None: shutil.copy2(backup, CADDY)
+            run('systemctl', 'reload', 'caddy', check=False); raise
         print(json.dumps({'ok': True, 'target_commit': doc['target_commit'], 'source_commit': doc['source_commit'], 'fingerprint': doc['fingerprint'], 'candidate_service': service.name, 'backup': str(backup), 'old_service_preserved': True}, ensure_ascii=False))
     finally:
         if stage is not None and stage.exists(): shutil.rmtree(stage)
