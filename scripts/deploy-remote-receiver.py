@@ -23,6 +23,18 @@ def safe(name):
     return str(pathlib.PurePosixPath(*[x for x in p.parts if x not in ('', '.')]))
 def run(*cmd, check=True): return subprocess.run(cmd, check=check, text=True, capture_output=True)
 
+def free_port(start=8791):
+    for port in range(start, 8900):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.bind(('127.0.0.1', port))
+        except OSError:
+            sock.close()
+            continue
+        sock.close()
+        return port
+    die('没有可用候选端口')
+
 def unique_json(path):
     def pairs(items):
         result = {}
@@ -103,24 +115,37 @@ def main():
         # The app uses the explicit /opt/billkit/data DB argument, so no data link is needed.
         data_link = candidate / 'data'
         if data_link.is_symlink() and not data_link.exists(): data_link.unlink()
-        unit = f'''[Unit]\nDescription=billkit candidate {doc['fingerprint']}\nAfter=network.target\n[Service]\nType=simple\nWorkingDirectory={candidate}\nEnvironment=PYTHONPATH={candidate}/src\nEnvironment=BILLKIT_AUTH_BASE=http://127.0.0.1:4001\nEnvironment=PYTHONDONTWRITEBYTECODE=1\nExecStart=/usr/bin/python3 -m billkit serve --db {DB} --host 127.0.0.1 --port {NEW_PORT}\nRestart=always\nRestartSec=3\nUser=root\n'''
-        if service.exists() and service.read_text() != unit: die('已有 systemd unit 内容不匹配')
-        if not service.exists():
+        existing_unit = service.read_text() if service.exists() else None
+        if existing_unit is not None and f'Description=billkit candidate {doc["fingerprint"]}' not in existing_unit:
+            die('已有 systemd unit 不属于当前 fingerprint')
+        candidate_port = None
+        if existing_unit is not None:
+            match = re.search(r'--port ([0-9]+)', existing_unit)
+            if match and run('systemctl', 'is-active', '--quiet', service.name, check=False).returncode == 0:
+                candidate_port = int(match.group(1))
+            else:
+                run('systemctl', 'stop', service.name, check=False)
+        if candidate_port is None: candidate_port = free_port()
+        unit = f'''[Unit]\nDescription=billkit candidate {doc['fingerprint']}\nAfter=network.target\n[Service]\nType=simple\nWorkingDirectory={candidate}\nEnvironment=PYTHONPATH={candidate}/src\nEnvironment=BILLKIT_AUTH_BASE=http://127.0.0.1:4001\nEnvironment=PYTHONDONTWRITEBYTECODE=1\nExecStart=/usr/bin/python3 -m billkit serve --db {DB} --host 127.0.0.1 --port {candidate_port}\nRestart=always\nRestartSec=3\nUser=root\n'''
+        if existing_unit != unit:
             service.write_text(unit); os.chmod(service, 0o644)
         run('systemctl', 'daemon-reload'); run('systemctl', 'enable', '--now', service.name)
         healthy = False
         for _ in range(30):
             try:
-                with urllib.request.urlopen(f'http://127.0.0.1:{NEW_PORT}/api/health', timeout=2) as r:
+                with urllib.request.urlopen(f'http://127.0.0.1:{candidate_port}/api/health', timeout=2) as r:
                     if r.status == 200: healthy = True; break
             except Exception: time.sleep(1)
         if not healthy: die('candidate health 未通过')
         regular(CADDY, 'Caddy 配置'); old = CADDY.read_text(); backup = None
-        if f'127.0.0.1:{NEW_PORT}' in old and f'127.0.0.1:{OLD_PORT}' not in old:
+        upstreams = re.findall(r'^\s*reverse_proxy\s+127\.0\.0\.1:([0-9]+)\s*$', old, re.MULTILINE)
+        if not upstreams or len(set(upstreams)) != 1: die('Caddy upstream 数量异常')
+        current_port = upstreams[0]
+        if current_port == str(candidate_port):
             new = old
         else:
-            new = old.replace(f'127.0.0.1:{OLD_PORT}', f'127.0.0.1:{NEW_PORT}')
-            if new == old: die('未找到 8790 或已知 8791 upstream')
+            new = old.replace(f'127.0.0.1:{current_port}', f'127.0.0.1:{candidate_port}')
+            if new == old: die('未找到当前 upstream')
             backup_fd, backup_name = tempfile.mkstemp(prefix=CADDY.name + '.bak-', dir=str(CADDY.parent)); os.close(backup_fd)
             backup = pathlib.Path(backup_name); shutil.copy2(CADDY, backup)
             tmp_fd, tmp_name = tempfile.mkstemp(prefix=CADDY.name + '.incoming-', dir=str(CADDY.parent)); os.close(tmp_fd)
@@ -132,7 +157,7 @@ def main():
         except Exception:
             if backup is not None: shutil.copy2(backup, CADDY)
             run('systemctl', 'reload', 'caddy', check=False); raise
-        print(json.dumps({'ok': True, 'target_commit': doc['target_commit'], 'source_commit': doc['source_commit'], 'fingerprint': doc['fingerprint'], 'candidate_service': service.name, 'backup': str(backup), 'old_service_preserved': True}, ensure_ascii=False))
+        print(json.dumps({'ok': True, 'target_commit': doc['target_commit'], 'source_commit': doc['source_commit'], 'fingerprint': doc['fingerprint'], 'candidate_service': service.name, 'candidate_port': candidate_port, 'backup': str(backup), 'old_service_preserved': True}, ensure_ascii=False))
     finally:
         if stage is not None and stage.exists(): shutil.rmtree(stage)
 
