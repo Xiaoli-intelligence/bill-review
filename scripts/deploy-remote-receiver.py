@@ -46,8 +46,9 @@ def main():
         if candidate.exists(): shutil.rmtree(stage)
         else: stage.rename(candidate); stage = None
         # Keep production data in its existing path; never copy or archive it into the release.
+        # The app uses the explicit /opt/billkit/data DB argument, so no data link is needed.
         data_link = candidate / 'data'
-        if not os.path.lexists(data_link): data_link.symlink_to('/opt/billkit/app/data', target_is_directory=True)
+        if data_link.is_symlink() and not data_link.exists(): data_link.unlink()
         unit = f'''[Unit]\nDescription=billkit candidate {doc['fingerprint']}\nAfter=network.target\n[Service]\nType=simple\nWorkingDirectory={candidate}\nEnvironment=PYTHONPATH={candidate}/src\nEnvironment=BILLKIT_AUTH_BASE=http://127.0.0.1:4001\nExecStart=/usr/bin/python3 -m billkit serve --db {DB} --host 127.0.0.1 --port {NEW_PORT}\nRestart=always\nRestartSec=3\nUser=root\n'''
         service.write_text(unit); os.chmod(service, 0o644)
         run('systemctl', 'daemon-reload'); run('systemctl', 'enable', '--now', service.name)
