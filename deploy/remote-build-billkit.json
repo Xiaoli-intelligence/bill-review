@@ -1,0 +1,29 @@
+{
+  "name": "bill-review-billkit",
+  "inputs": [
+    "pyproject.toml",
+    "src",
+    "migrations",
+    "web/package.json",
+    "web/package-lock.json",
+    "web/tsconfig.json",
+    "web/vite.config.ts",
+    "web/vite.config.offline.ts",
+    "web/src"
+  ],
+  "archive": [
+    "pyproject.toml",
+    "src",
+    "migrations",
+    "web/package.json",
+    "web/package-lock.json",
+    "web/tsconfig.json",
+    "web/vite.config.ts",
+    "web/vite.config.offline.ts",
+    "web/src"
+  ],
+  "build": "cd web && npm ci --ignore-scripts && npm run build",
+  "outputs": ["src", "migrations", "pyproject.toml", "web/dist-app", "web/dist"],
+  "toolchain": {"node": "24", "package_manager": "npm", "build": "vite"},
+  "cache_env": {"npm_config_cache": "/home/xaiver/.cache/npm/billkit-node24"}
+}
