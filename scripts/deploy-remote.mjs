@@ -43,6 +43,17 @@ function upload(local, remote) {
   const r = spawnSync('scp', ['-o', 'BatchMode=yes', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', local, `${HOST}:${remote}`], { encoding: 'utf8' })
   if (r.status !== 0) fail((r.stderr || '上传失败').trim())
 }
+function remoteTempDir() {
+  const dir = ssh("umask 077; d=$(mktemp -d -p /tmp .billkit-release.XXXXXXXX); chmod 700 -- \"$d\"; printf '%s' \"$d\"").trim()
+  if (!/^\/tmp\/\.billkit-release\.[A-Za-z0-9]{8}$/.test(dir)) fail('远端暂存目录格式异常')
+  return dir
+}
+function uploadChecked(local, remote) {
+  upload(local, remote)
+  const expected = digest(local)
+  const actual = ssh(`test -f ${remote} && test ! -L ${remote} && sha256sum -- ${remote} | cut -d ' ' -f1`).trim()
+  if (actual !== expected) fail(`远端传输 SHA 不匹配: ${remote}`)
+}
 
 const commit = value('--commit') || git('rev-parse', 'HEAD')
 if (!/^[0-9a-f]{40}$/.test(commit)) fail('--commit 必须是完整 40 位提交')
@@ -69,11 +80,16 @@ const verify = runRunner('verify-artifact', ['--root', ROOT, '--commit', commit,
 if (!verify.verified) fail('canonical artifact verify 未验证文件')
 const payloadDir = join(dirname(built.artifact_dir), '.payload'); mkdirSync(payloadDir, { recursive: true })
 const tarPath = join(payloadDir, `${built.fingerprint}.tar`)
-const release = { schema_version: 1, profile: 'bill-review-billkit', target_commit: commit, source_commit: JSON.parse(readFileSync(manifest, 'utf8')).source_commit, fingerprint: built.fingerprint, files: walk(built.artifact_dir), archive_sha256: '' }
+const release = { schema_version: 1, profile: 'bill-review-billkit', target_commit: commit, source_commit: JSON.parse(readFileSync(manifest, 'utf8')).source_commit, fingerprint: built.fingerprint, files: walk(built.artifact_dir), archive_sha256: '', receiver_sha256: digest(RECEIVER) }
 execFileSync('tar', ['-C', built.artifact_dir, '-cf', tarPath, '.'], { env: { ...process.env, COPYFILE_DISABLE: '1' } })
 release.archive_sha256 = digest(tarPath)
 const releasePath = join(payloadDir, `${built.fingerprint}.release.json`); writeFileSync(releasePath, `${JSON.stringify(release)}\n`, { mode: 0o600 })
-const base = `/tmp/billkit-release-${built.fingerprint}`
-ssh(`umask 077; rm -f ${base}.tar ${base}.json ${base}.py`)
-upload(tarPath, `${base}.tar`); upload(releasePath, `${base}.json`); upload(RECEIVER, `${base}.py`)
-console.log(ssh(`sudo python3 ${base}.py --archive ${base}.tar --release ${base}.json --yes`).trim())
+let remoteDir
+try {
+  remoteDir = remoteTempDir()
+  const base = `${remoteDir}/payload`
+  uploadChecked(tarPath, `${base}.tar`); uploadChecked(releasePath, `${base}.json`); uploadChecked(RECEIVER, `${base}.py`)
+  console.log(ssh(`sudo -n python3 -I ${base}.py --archive ${base}.tar --release ${base}.json --yes`).trim())
+} finally {
+  if (remoteDir) ssh(`rm -rf -- ${remoteDir}`)
+}
