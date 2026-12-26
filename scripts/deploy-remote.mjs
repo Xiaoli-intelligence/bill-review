@@ -1,0 +1,79 @@
+#!/usr/bin/env node
+import { createHash } from 'node:crypto'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, statSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+
+const ROOT = resolve(dirname(new URL(import.meta.url).pathname), '..')
+const PROFILE = join(ROOT, 'deploy/remote-build-billkit.json')
+const RECEIVER = join(ROOT, 'scripts/deploy-remote-receiver.py')
+const HOST = 'sanjiaozhou'
+const args = process.argv.slice(2)
+const flag = name => args.includes(name)
+const value = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined }
+function fail(message) { console.error(`✗ ${message}`); process.exit(1) }
+function git(...parts) { return execFileSync('git', ['-C', ROOT, ...parts], { encoding: 'utf8' }).trim() }
+function runnerPath() {
+  if (process.env.BILLKIT_SHARED_RUNNER) return resolve(process.env.BILLKIT_SHARED_RUNNER)
+  for (let p = ROOT; p !== dirname(p); p = dirname(p)) {
+    const candidate = join(p, '_shared/scripts/remote_build.py')
+    if (existsSync(candidate)) return candidate
+  }
+  fail('找不到受管 shared remote_build.py；设置 BILLKIT_SHARED_RUNNER')
+}
+function runRunner(subcommand, commandArgs) {
+  const r = spawnSync('python3', [runnerPath(), subcommand, ...commandArgs], { encoding: 'utf8' })
+  if (r.status !== 0) fail((r.stderr || r.stdout || 'remote_build 失败').trim())
+  try { return JSON.parse(r.stdout) } catch { fail(`remote_build 输出不是 JSON: ${r.stdout}`) }
+}
+function digest(file) { return createHash('sha256').update(readFileSync(file)).digest('hex') }
+function walk(root, prefix = '') {
+  return readdirSync(root, { withFileTypes: true }).flatMap(entry => {
+    const rel = join(prefix, entry.name).replaceAll('\\', '/'); const path = join(root, entry.name)
+    if (entry.isSymbolicLink()) fail(`制品包含链接: ${rel}`)
+    return entry.isDirectory() ? walk(path, rel) : [{ path: rel, sha256: digest(path), size: statSync(path).size }]
+  })
+}
+function ssh(command) {
+  const r = spawnSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', HOST, command], { encoding: 'utf8' })
+  if (r.status !== 0) fail((r.stderr || r.stdout || '远端命令失败').trim())
+  return r.stdout
+}
+function upload(local, remote) {
+  const r = spawnSync('scp', ['-o', 'BatchMode=yes', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', local, `${HOST}:${remote}`], { encoding: 'utf8' })
+  if (r.status !== 0) fail((r.stderr || '上传失败').trim())
+}
+
+const commit = value('--commit') || git('rev-parse', 'HEAD')
+if (!/^[0-9a-f]{40}$/.test(commit)) fail('--commit 必须是完整 40 位提交')
+const artifactArg = value('--artifact-dir')
+const dryRun = !flag('--yes')
+if (dryRun && !flag('--prepare-only') && !flag('--only-apply')) {
+  console.log(`dry-run: profile=${PROFILE} commit=${commit} host=${HOST}; no upload or service change`)
+  process.exit(0)
+}
+let built
+if (flag('--only-apply')) {
+  if (!artifactArg) fail('--only-apply 需要 --artifact-dir')
+  const artifact_dir = resolve(artifactArg)
+  built = { artifact_dir, profile: 'bill-review-billkit', commit, fingerprint: artifact_dir.split('/').pop() }
+} else {
+  built = runRunner('build', ['--root', ROOT, '--commit', commit, '--profile', PROFILE, '--host', 'linux-dev-oob'])
+}
+if (flag('--prepare-only')) { console.log(JSON.stringify(built)); process.exit(0) }
+if (dryRun) { console.log(`dry-run: verified artifact=${built.artifact_dir}; no upload`); process.exit(0) }
+
+const manifest = built.manifest_path || join(dirname(built.artifact_dir), `${built.fingerprint}.manifest.json`)
+if (!existsSync(manifest)) fail(`缺少 canonical manifest: ${manifest}`)
+const verify = runRunner('verify-artifact', ['--root', ROOT, '--commit', commit, '--profile', PROFILE, '--artifact-dir', built.artifact_dir, '--manifest', manifest])
+if (!verify.verified) fail('canonical artifact verify 未验证文件')
+const payloadDir = join(dirname(built.artifact_dir), '.payload'); mkdirSync(payloadDir, { recursive: true })
+const tarPath = join(payloadDir, `${built.fingerprint}.tar`)
+const release = { schema_version: 1, profile: 'bill-review-billkit', target_commit: commit, source_commit: JSON.parse(readFileSync(manifest, 'utf8')).source_commit, fingerprint: built.fingerprint, files: walk(built.artifact_dir), archive_sha256: '' }
+execFileSync('tar', ['-C', built.artifact_dir, '-cf', tarPath, '.'], { env: { ...process.env, COPYFILE_DISABLE: '1' } })
+release.archive_sha256 = digest(tarPath)
+const releasePath = join(payloadDir, `${built.fingerprint}.release.json`); writeFileSync(releasePath, `${JSON.stringify(release)}\n`, { mode: 0o600 })
+const base = `/tmp/billkit-release-${built.fingerprint}`
+ssh(`umask 077; rm -f ${base}.tar ${base}.json ${base}.py`)
+upload(tarPath, `${base}.tar`); upload(releasePath, `${base}.json`); upload(RECEIVER, `${base}.py`)
+console.log(ssh(`sudo python3 ${base}.py --archive ${base}.tar --release ${base}.json --yes`).trim())
