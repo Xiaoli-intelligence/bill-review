@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import argparse, hashlib, json, os, pathlib, shutil, socket, subprocess, tarfile, tempfile, time, urllib.request, re
+import argparse, fcntl, hashlib, json, os, pathlib, shutil, socket, stat, subprocess, tarfile, tempfile, time, urllib.request, re
 
 HOSTNAME = 'VM-0-14-ubuntu'
 APP_ROOT = pathlib.Path('/opt/billkit/releases')
@@ -7,6 +7,7 @@ CADDY = pathlib.Path('/etc/caddy/conf.d/billkit.finlaw.cloud.caddy')
 DB = '/opt/billkit/data/billkit.db'
 OLD_PORT = '8790'; NEW_PORT = '8791'
 PROFILE = 'bill-review-billkit'
+LOCK = pathlib.Path('/run/lock/billkit-release.lock')
 HEX40 = re.compile(r'^[0-9a-f]{40}$')
 HEX64 = re.compile(r'^[0-9a-f]{64}$')
 
@@ -22,6 +23,98 @@ def safe(name):
     if p.is_absolute() or '..' in p.parts: die(f'unsafe tar path: {name}')
     return str(pathlib.PurePosixPath(*[x for x in p.parts if x not in ('', '.')]))
 def run(*cmd, check=True): return subprocess.run(cmd, check=check, text=True, capture_output=True)
+
+def caddy_upstream(text):
+    upstreams = re.findall(r'^\s*reverse_proxy\s+127\.0\.0\.1:([0-9]+)\s*$', text, re.MULTILINE)
+    if not upstreams or len(set(upstreams)) != 1:
+        die('Caddy upstream 数量异常')
+    return upstreams[0]
+
+def active_service_for_port(port):
+    listed = run('systemctl', 'list-units', '--type=service', '--state=active', '--no-legend', 'billkit-*.service').stdout
+    matches = []
+    for line in listed.splitlines():
+        unit = line.split(None, 1)[0] if line.split(None, 1) else ''
+        if not re.fullmatch(r'billkit-[0-9a-f]{64}\.service', unit):
+            continue
+        command = run('systemctl', 'show', unit, '--property=ExecStart', '--value').stdout
+        if re.search(rf'(?:^|[ =])--port[ =]{re.escape(str(port))}(?:\s|$)', command):
+            matches.append(unit)
+    if len(matches) != 1:
+        die('当前 upstream 没有唯一 active billkit service')
+    return matches[0]
+
+def current_state():
+    regular(CADDY, 'Caddy 配置')
+    text = CADDY.read_text()
+    upstream = caddy_upstream(text)
+    return {'service': active_service_for_port(upstream), 'upstream': upstream, 'caddy_sha256': digest(CADDY)}
+
+def expected_state(doc):
+    value = doc.get('expected_current')
+    if not isinstance(value, dict) or set(value) != {'service', 'upstream', 'caddy_sha256'}:
+        die('release 缺少 expected_current CAS 状态')
+    if not isinstance(value['service'], str) or not re.fullmatch(r'billkit-[0-9a-f]{64}\.service', value['service']):
+        die('expected_current service 无效')
+    if not isinstance(value['upstream'], str) or not re.fullmatch(r'[0-9]{1,5}', value['upstream']):
+        die('expected_current upstream 无效')
+    if not isinstance(value['caddy_sha256'], str) or not HEX64.fullmatch(value['caddy_sha256']):
+        die('expected_current Caddy SHA 无效')
+    return value
+
+def require_state(doc, actual):
+    expected = expected_state(doc)
+    if actual != expected:
+        die(f'生产状态已漂移，拒绝发布: expected={expected} actual={actual}')
+
+def release_lock():
+    parent = LOCK.parent
+    if parent.is_symlink() or not parent.is_dir():
+        die('release lock parent 不安全')
+    try:
+        fd = os.open(str(LOCK), os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    except OSError as exc:
+        die(f'无法安全打开 release lock: {exc}')
+    stream = os.fdopen(fd, 'r+', encoding='utf-8', closefd=True)
+    info = os.fstat(stream.fileno())
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o600:
+        stream.close(); die('release lock owner/mode 不安全')
+    fcntl.flock(stream, fcntl.LOCK_EX)
+    return stream
+
+def wait_health(url, attempts=30):
+    for _ in range(attempts):
+        try:
+            with urllib.request.urlopen(url, timeout=2) as response:
+                if response.status == 200: return
+        except Exception:
+            time.sleep(1)
+    raise RuntimeError(f'health 未通过: {url}')
+
+def write_atomic(path, text):
+    fd, name = tempfile.mkstemp(prefix=path.name + '.incoming-', dir=str(path.parent))
+    temp = pathlib.Path(name)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8', closefd=True) as stream:
+            stream.write(text)
+        fd = None
+        os.chmod(temp, 0o644); os.replace(temp, path)
+    finally:
+        if fd is not None: os.close(fd)
+        if temp.exists(): temp.unlink()
+
+def restore_caddy(old_text, old_sha, old_upstream, new_sha):
+    regular(CADDY, 'Caddy 配置')
+    if digest(CADDY) != new_sha:
+        raise RuntimeError('rollback refused: Caddy 在切换后再次漂移')
+    write_atomic(CADDY, old_text)
+    regular(CADDY, '恢复后的 Caddy 配置')
+    if digest(CADDY) != old_sha or caddy_upstream(CADDY.read_text()) != old_upstream:
+        raise RuntimeError('rollback 校验失败: Caddy SHA/upstream 不匹配')
+    run('caddy', 'validate', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile')
+    run('systemctl', 'reload', 'caddy')
+    wait_health(f'http://127.0.0.1:{old_upstream}/api/health')
+    wait_health('https://billkit.finlaw.cloud/api/health')
 
 def free_port(start=8791):
     for port in range(start, 8900):
@@ -62,7 +155,7 @@ def verify_tree(candidate, expected):
             die(f'已有 candidate SHA 不匹配: {name}')
 
 def validate_release(doc, archive, script):
-    if set(doc) != {'schema_version', 'profile', 'target_commit', 'source_commit', 'fingerprint', 'files', 'archive_sha256', 'receiver_sha256'}: die('release 顶层字段异常')
+    if set(doc) != {'schema_version', 'profile', 'target_commit', 'source_commit', 'fingerprint', 'files', 'archive_sha256', 'receiver_sha256', 'expected_current'}: die('release 顶层字段异常')
     if doc.get('schema_version') != 1 or doc.get('profile') != PROFILE: die('release schema/profile 不匹配')
     for key in ('target_commit', 'source_commit'):
         if not isinstance(doc.get(key), str) or not HEX40.fullmatch(doc[key]): die(f'{key} 必须是 40 位小写 SHA')
@@ -80,6 +173,7 @@ def validate_release(doc, archive, script):
         if not isinstance(row['sha256'], str) or not HEX64.fullmatch(row['sha256']) or not isinstance(row['size'], int) or row['size'] < 0: die('release 文件 SHA/size 无效')
         expected[name] = row
     if 'src/billkit/server/app.py' not in expected: die('制品缺少 Python 服务入口')
+    expected_state(doc)
     return expected
 
 def main():
@@ -90,11 +184,14 @@ def main():
     if APP_ROOT.is_symlink(): die('受管 release root 是 symlink')
     regular(archive, 'archive'); regular(release_path, 'release'); regular(script, 'receiver')
     doc = unique_json(release_path); expected = validate_release(doc, archive, script)
-    APP_ROOT.mkdir(parents=True, exist_ok=True); stage = pathlib.Path(tempfile.mkdtemp(prefix='.billkit-incoming-', dir=str(APP_ROOT)))
-    service = pathlib.Path('/etc/systemd/system') / f"billkit-{doc['fingerprint']}.service"; candidate = APP_ROOT / doc['fingerprint']
-    if candidate.is_symlink(): die('已有 candidate 是 symlink')
-    if service.is_symlink(): die('已有 systemd unit 是 symlink')
+    lock = release_lock()
+    stage = None
     try:
+        APP_ROOT.mkdir(parents=True, exist_ok=True); stage = pathlib.Path(tempfile.mkdtemp(prefix='.billkit-incoming-', dir=str(APP_ROOT)))
+        service = pathlib.Path('/etc/systemd/system') / f"billkit-{doc['fingerprint']}.service"; candidate = APP_ROOT / doc['fingerprint']
+        if candidate.is_symlink(): die('已有 candidate 是 symlink')
+        if service.is_symlink(): die('已有 systemd unit 是 symlink')
+        require_state(doc, current_state())
         with tarfile.open(archive, 'r') as tar:
             seen = set()
             for member in tar.getmembers():
@@ -124,41 +221,35 @@ def main():
             if match and run('systemctl', 'is-active', '--quiet', service.name, check=False).returncode == 0:
                 candidate_port = int(match.group(1))
             else:
-                run('systemctl', 'stop', service.name, check=False)
+                run('systemctl', 'stop', service.name)
         if candidate_port is None: candidate_port = free_port()
         unit = f'''[Unit]\nDescription=billkit candidate {doc['fingerprint']}\nAfter=network.target\n[Service]\nType=simple\nWorkingDirectory={candidate}\nEnvironment=PYTHONPATH={candidate}/src\nEnvironment=BILLKIT_AUTH_BASE=http://127.0.0.1:4001\nEnvironment=PYTHONDONTWRITEBYTECODE=1\nExecStart=/usr/bin/python3 -m billkit serve --db {DB} --host 127.0.0.1 --port {candidate_port}\nRestart=always\nRestartSec=3\nUser=root\n'''
         if existing_unit != unit:
-            service.write_text(unit); os.chmod(service, 0o644)
+            write_atomic(service, unit)
         run('systemctl', 'daemon-reload'); run('systemctl', 'enable', '--now', service.name)
-        healthy = False
-        for _ in range(30):
-            try:
-                with urllib.request.urlopen(f'http://127.0.0.1:{candidate_port}/api/health', timeout=2) as r:
-                    if r.status == 200: healthy = True; break
-            except Exception: time.sleep(1)
-        if not healthy: die('candidate health 未通过')
-        regular(CADDY, 'Caddy 配置'); old = CADDY.read_text(); backup = None
-        upstreams = re.findall(r'^\s*reverse_proxy\s+127\.0\.0\.1:([0-9]+)\s*$', old, re.MULTILINE)
-        if not upstreams or len(set(upstreams)) != 1: die('Caddy upstream 数量异常')
-        current_port = upstreams[0]
-        if current_port == str(candidate_port):
-            new = old
-        else:
-            new = old.replace(f'127.0.0.1:{current_port}', f'127.0.0.1:{candidate_port}')
-            if new == old: die('未找到当前 upstream')
-            backup_fd, backup_name = tempfile.mkstemp(prefix=CADDY.name + '.bak-', dir=str(CADDY.parent)); os.close(backup_fd)
-            backup = pathlib.Path(backup_name); shutil.copy2(CADDY, backup)
-            tmp_fd, tmp_name = tempfile.mkstemp(prefix=CADDY.name + '.incoming-', dir=str(CADDY.parent)); os.close(tmp_fd)
-            tmp = pathlib.Path(tmp_name); tmp.write_text(new); os.chmod(tmp, 0o644); os.replace(tmp, CADDY)
+        wait_health(f'http://127.0.0.1:{candidate_port}/api/health')
+        require_state(doc, current_state())
+        old = CADDY.read_text(); old_sha = digest(CADDY); old_port = caddy_upstream(old); backup = None
+        new = old.replace(f'127.0.0.1:{old_port}', f'127.0.0.1:{candidate_port}')
+        if new == old: die('未找到当前 upstream')
+        backup_fd, backup_name = tempfile.mkstemp(prefix=CADDY.name + '.bak-', dir=str(CADDY.parent)); os.close(backup_fd)
+        backup = pathlib.Path(backup_name); shutil.copy2(CADDY, backup)
+        write_atomic(CADDY, new); new_sha = digest(CADDY)
         try:
             run('caddy', 'validate', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile'); run('systemctl', 'reload', 'caddy')
-            with urllib.request.urlopen('https://billkit.finlaw.cloud/api/health', timeout=20) as r:
-                if r.status != 200: raise RuntimeError(r.status)
-        except Exception:
-            if backup is not None: shutil.copy2(backup, CADDY)
-            run('systemctl', 'reload', 'caddy', check=False); raise
-        print(json.dumps({'ok': True, 'target_commit': doc['target_commit'], 'source_commit': doc['source_commit'], 'fingerprint': doc['fingerprint'], 'candidate_service': service.name, 'candidate_port': candidate_port, 'backup': str(backup), 'old_service_preserved': True}, ensure_ascii=False))
+            wait_health('https://billkit.finlaw.cloud/api/health')
+            switched = current_state()
+            if switched['upstream'] != str(candidate_port) or switched['service'] != service.name:
+                raise RuntimeError('切换后 Caddy/service 身份不匹配')
+        except Exception as exc:
+            try:
+                restore_caddy(old, old_sha, old_port, new_sha)
+            except Exception as rollback_exc:
+                die(f'切换失败且 rollback_failed: {rollback_exc}')
+            raise RuntimeError(f'切换失败，已恢复旧 upstream/service: {exc}') from exc
+        print(json.dumps({'ok': True, 'target_commit': doc['target_commit'], 'source_commit': doc['source_commit'], 'fingerprint': doc['fingerprint'], 'candidate_service': service.name, 'candidate_port': candidate_port, 'backup': str(backup), 'old_service_preserved': True, 'old_caddy_sha256': old_sha, 'new_caddy_sha256': new_sha}, ensure_ascii=False))
     finally:
         if stage is not None and stage.exists(): shutil.rmtree(stage)
+        fcntl.flock(lock, fcntl.LOCK_UN); lock.close()
 
 if __name__ == '__main__': main()

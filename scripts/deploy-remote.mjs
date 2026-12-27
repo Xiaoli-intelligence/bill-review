@@ -55,6 +55,23 @@ function uploadChecked(local, remote) {
   if (actual !== expected) fail(`远端传输 SHA 不匹配: ${remote}`)
 }
 
+function captureCurrent() {
+  const output = ssh(`set -eu
+cfg=/etc/caddy/conf.d/billkit.finlaw.cloud.caddy
+test -f "$cfg" && test ! -L "$cfg"
+upstream=$(sed -nE 's/^[[:space:]]*reverse_proxy[[:space:]]+127\\.0\\.0\\.1:([0-9]+)[[:space:]]*$/\\1/p' "$cfg" | sort -u)
+test "$(printf '%s\\n' "$upstream" | wc -l | tr -d ' ')" = 1
+service=$(systemctl list-units --type=service --state=active --no-legend 'billkit-*.service' | awk '{print $1}' | while read -r unit; do
+  systemctl show "$unit" --property=ExecStart --value | grep -Eq -- "(^|[ =])--port[ =]${upstream}([[:space:]]|$)" && printf '%s\\n' "$unit"
+done | sort -u)
+test "$(printf '%s\\n' "$service" | wc -l | tr -d ' ')" = 1
+printf '%s\\t%s\\t%s' "$service" "$upstream" "$(sha256sum "$cfg" | awk '{print $1}')"`)
+  const line = output.trim()
+  if (!/^billkit-[0-9a-f]{64}\.service\t[0-9]{1,5}\t[0-9a-f]{64}$/.test(line)) fail('生产 current state 格式异常')
+  const [service, upstream, caddy_sha256] = line.split('\t')
+  return { service, upstream, caddy_sha256 }
+}
+
 const commit = value('--commit') || git('rev-parse', 'HEAD')
 if (!/^[0-9a-f]{40}$/.test(commit)) fail('--commit 必须是完整 40 位提交')
 const artifactArg = value('--artifact-dir')
@@ -78,9 +95,10 @@ const manifest = built.manifest_path || join(dirname(built.artifact_dir), `${bui
 if (!existsSync(manifest)) fail(`缺少 canonical manifest: ${manifest}`)
 const verify = runRunner('verify-artifact', ['--root', ROOT, '--commit', commit, '--profile', PROFILE, '--artifact-dir', built.artifact_dir, '--manifest', manifest])
 if (!verify.verified) fail('canonical artifact verify 未验证文件')
+const expected_current = captureCurrent()
 const payloadDir = join(dirname(built.artifact_dir), '.payload'); mkdirSync(payloadDir, { recursive: true })
 const tarPath = join(payloadDir, `${built.fingerprint}.tar`)
-const release = { schema_version: 1, profile: 'bill-review-billkit', target_commit: commit, source_commit: JSON.parse(readFileSync(manifest, 'utf8')).source_commit, fingerprint: built.fingerprint, files: walk(built.artifact_dir), archive_sha256: '', receiver_sha256: digest(RECEIVER) }
+const release = { schema_version: 1, profile: 'bill-review-billkit', target_commit: commit, source_commit: JSON.parse(readFileSync(manifest, 'utf8')).source_commit, fingerprint: built.fingerprint, expected_current, files: walk(built.artifact_dir), archive_sha256: '', receiver_sha256: digest(RECEIVER) }
 execFileSync('tar', ['-C', built.artifact_dir, '-cf', tarPath, '.'], { env: { ...process.env, COPYFILE_DISABLE: '1' } })
 release.archive_sha256 = digest(tarPath)
 const releasePath = join(payloadDir, `${built.fingerprint}.release.json`); writeFileSync(releasePath, `${JSON.stringify(release)}\n`, { mode: 0o600 })
