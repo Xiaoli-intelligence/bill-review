@@ -13,6 +13,36 @@ receiver = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(receiver)
 
 
+class AtomicStub:
+    class ReleaseError(Exception):
+        pass
+
+    @staticmethod
+    def _sha256(path, *, allowed_uids):
+        h = hashlib.sha256()
+        with path.open('rb') as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b''):
+                h.update(block)
+        return h.hexdigest()
+
+    @staticmethod
+    def read_bounded_stable(path, *, max_bytes, allowed_uids):
+        before = path.lstat()
+        if not stat.S_ISREG(before.st_mode) or path.is_symlink() or before.st_nlink != 1:
+            raise AtomicStub.ReleaseError('unstable input')
+        data = path.read_bytes()
+        if len(data) > max_bytes:
+            raise AtomicStub.ReleaseError('too large')
+        after = path.lstat()
+        if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
+            raise AtomicStub.ReleaseError('changed input')
+        return data
+
+
+receiver._atomic = AtomicStub
+receiver._atomic_error = None
+
+
 def raises(fn):
     try:
         fn()
@@ -43,27 +73,31 @@ class ReceiverTests(unittest.TestCase):
             path = Path(raw)
             target = path / 'target'; target.write_bytes(b'x')
             link = path / 'link'; link.symlink_to(target)
-            raises(lambda: receiver.regular(link, 'test'))
+            raises(lambda: receiver.stable_bytes(link, 1024))
+            fifo = path / 'fifo'; os.mkfifo(fifo)
+            raises(lambda: receiver.stable_bytes(fifo, 1024))
+            oversized = path / 'oversized'; oversized.write_bytes(b'x' * 8)
+            raises(lambda: receiver.stable_bytes(oversized, 4))
             archive = path / 'archive'; archive.write_bytes(b'a')
             script = path / 'receiver.py'; script.write_bytes(b'r')
             base = {
                 'schema_version': 1, 'profile': receiver.PROFILE,
                 'target_commit': 'a' * 40, 'source_commit': 'b' * 40,
                 'fingerprint': 'c' * 64,
-                'archive_sha256': receiver.digest(archive),
-                'receiver_sha256': receiver.digest(script),
+                'archive_sha256': receiver.digest_bytes(archive.read_bytes()),
+                'receiver_sha256': receiver.digest_bytes(script.read_bytes()),
                 'expected_current': {
                     'service': 'billkit-' + 'd' * 64 + '.service',
                     'upstream': '8792', 'caddy_sha256': 'e' * 64,
                 },
                 'files': [row('src/billkit/server/app.py', b'good')],
             }
-            self.assertIn('src/billkit/server/app.py', receiver.validate_release(base, archive, script))
+            self.assertIn('src/billkit/server/app.py', receiver.validate_release(base, archive.read_bytes(), script.read_bytes()))
             bad = dict(base, fingerprint='../' + 'c' * 61)
-            raises(lambda: receiver.validate_release(bad, archive, script))
+            raises(lambda: receiver.validate_release(bad, archive.read_bytes(), script.read_bytes()))
             duplicate = path / 'duplicate.json'
             duplicate.write_text('{"fingerprint":"' + 'c' * 64 + '","fingerprint":"' + 'd' * 64 + '"}')
-            raises(lambda: receiver.unique_json(duplicate))
+            raises(lambda: receiver.unique_json(duplicate.read_bytes()))
 
     def test_current_state_is_a_read_only_cas_and_detects_drift(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -100,7 +134,7 @@ class ReceiverTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             path = Path(raw) / 'caddy'; old = 'reverse_proxy 127.0.0.1:8792\n'; new = 'reverse_proxy 127.0.0.1:8791\n'
             path.write_text(old)
-            old_sha = receiver.digest(path)
+            old_sha = receiver.digest_bytes(old.encode())
             original_path, original_run, original_health = receiver.CADDY, receiver.run, receiver.wait_health
             calls = []
             receiver.CADDY = path
@@ -112,10 +146,10 @@ class ReceiverTests(unittest.TestCase):
                     # Simulate a failing reload after our write; rollback must leave the old state.
                     receiver.run = lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError('fake caddy failure')) if args[:2] == ('caddy', 'validate') else calls.append(args)
                     try:
-                        receiver.restore_caddy(old, old_sha, '8792', receiver.digest(path))
+                        receiver.restore_caddy(old, old_sha, '8792', receiver.digest_bytes(new.encode()))
                     except RuntimeError:
                         raise
                 self.assertEqual(path.read_text(), old)
-                self.assertEqual(receiver.caddy_upstream(path.read_text()), '8792')
+                self.assertEqual(receiver.caddy_upstream(receiver.stable_text(path)), '8792')
             finally:
                 receiver.CADDY, receiver.run, receiver.wait_health = original_path, original_run, original_health

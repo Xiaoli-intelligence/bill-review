@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import argparse, fcntl, hashlib, json, os, pathlib, shutil, socket, stat, subprocess, tarfile, tempfile, time, urllib.request, re
+import argparse, fcntl, hashlib, importlib.util, io, json, os, pathlib, shutil, socket, stat, subprocess, tarfile, tempfile, time, urllib.request, re
 
 HOSTNAME = 'VM-0-14-ubuntu'
 APP_ROOT = pathlib.Path('/opt/billkit/releases')
@@ -8,15 +8,49 @@ DB = '/opt/billkit/data/billkit.db'
 OLD_PORT = '8790'; NEW_PORT = '8791'
 PROFILE = 'bill-review-billkit'
 LOCK = pathlib.Path('/run/lock/billkit-release.lock')
+ATOMIC_CLIENT = pathlib.Path('/opt/xiaoli/shared-clients/b5c3ae23ef81ec21788a3f43c63e81ccc15299bc/scripts/atomic_release.py')
+ATOMIC_CLIENT_SHA256 = 'c0d50879bf0eb6418daee8bb1f32747d1e3cd6a05c5c064452773a9aeac69fda'
+MAX_JSON_BYTES = 1024 * 1024
+MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
 HEX40 = re.compile(r'^[0-9a-f]{40}$')
 HEX64 = re.compile(r'^[0-9a-f]{64}$')
 
+_atomic = None
+_atomic_error = '缺少受管 atomic_release client'
+if ATOMIC_CLIENT.is_file() and not ATOMIC_CLIENT.is_symlink():
+    _client_hash = hashlib.sha256(ATOMIC_CLIENT.read_bytes()).hexdigest()
+    if _client_hash == ATOMIC_CLIENT_SHA256:
+        _spec = importlib.util.spec_from_file_location('xiaoli_atomic_release', ATOMIC_CLIENT)
+        _atomic = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(_atomic)
+    else:
+        _atomic_error = f'atomic_release client SHA 不匹配: {_client_hash}'
+
 def die(message): raise SystemExit(message)
+def _allowed_uids():
+    owners = {os.geteuid()}
+    sudo_uid = os.environ.get('SUDO_UID')
+    if sudo_uid and sudo_uid.isdigit(): owners.add(int(sudo_uid))
+    return owners
+
 def digest(path):
-    h = hashlib.sha256()
-    with path.open('rb') as f:
-        for block in iter(lambda: f.read(1024 * 1024), b''): h.update(block)
-    return h.hexdigest()
+    if _atomic is None: die(_atomic_error)
+    return _atomic._sha256(path, allowed_uids=_allowed_uids())
+
+def digest_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+def stable_bytes(path, max_bytes):
+    if _atomic is None: die(_atomic_error)
+    try:
+        return _atomic.read_bounded_stable(path, max_bytes=max_bytes, allowed_uids=_allowed_uids())
+    except (OSError, _atomic.ReleaseError) as exc:
+        die(f'稳定读取失败: {path}: {exc}')
+
+def stable_text(path, max_bytes=MAX_JSON_BYTES):
+    try:
+        return stable_bytes(path, max_bytes).decode('utf-8')
+    except UnicodeError as exc:
+        die(f'稳定文本不是 UTF-8: {path}: {exc}')
 def safe(name):
     if not isinstance(name, str): die('unsafe path type')
     p = pathlib.PurePosixPath(name)
@@ -45,10 +79,9 @@ def active_service_for_port(port):
     return matches[0]
 
 def current_state():
-    regular(CADDY, 'Caddy 配置')
-    text = CADDY.read_text()
+    text = stable_text(CADDY)
     upstream = caddy_upstream(text)
-    return {'service': active_service_for_port(upstream), 'upstream': upstream, 'caddy_sha256': digest(CADDY)}
+    return {'service': active_service_for_port(upstream), 'upstream': upstream, 'caddy_sha256': digest_bytes(text.encode())}
 
 def expected_state(doc):
     value = doc.get('expected_current')
@@ -104,12 +137,12 @@ def write_atomic(path, text):
         if temp.exists(): temp.unlink()
 
 def restore_caddy(old_text, old_sha, old_upstream, new_sha):
-    regular(CADDY, 'Caddy 配置')
-    if digest(CADDY) != new_sha:
+    current = stable_text(CADDY)
+    if digest_bytes(current.encode()) != new_sha:
         raise RuntimeError('rollback refused: Caddy 在切换后再次漂移')
     write_atomic(CADDY, old_text)
-    regular(CADDY, '恢复后的 Caddy 配置')
-    if digest(CADDY) != old_sha or caddy_upstream(CADDY.read_text()) != old_upstream:
+    restored = stable_text(CADDY)
+    if digest_bytes(restored.encode()) != old_sha or caddy_upstream(restored) != old_upstream:
         raise RuntimeError('rollback 校验失败: Caddy SHA/upstream 不匹配')
     run('caddy', 'validate', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile')
     run('systemctl', 'reload', 'caddy')
@@ -128,18 +161,17 @@ def free_port(start=8791):
         return port
     die('没有可用候选端口')
 
-def unique_json(path):
+def unique_json(data):
     def pairs(items):
         result = {}
         for key, value in items:
             if key in result: die(f'JSON 重复字段: {key}')
             result[key] = value
         return result
-    return json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=pairs)
-
-def regular(path, label):
-    if path.is_symlink() or not path.is_file(): die(f'{label} 不是普通文件')
-    return path.stat()
+    try:
+        return json.loads(data.decode('utf-8'), object_pairs_hook=pairs)
+    except UnicodeError as exc:
+        die(f'release 不是 UTF-8: {exc}')
 
 def verify_tree(candidate, expected):
     if candidate.is_symlink() or not candidate.is_dir(): die('已有 candidate 不是受管目录')
@@ -154,15 +186,15 @@ def verify_tree(candidate, expected):
         if path.stat().st_size != row['size'] or digest(path) != row['sha256']:
             die(f'已有 candidate SHA 不匹配: {name}')
 
-def validate_release(doc, archive, script):
+def validate_release(doc, archive_bytes, script_bytes):
     if set(doc) != {'schema_version', 'profile', 'target_commit', 'source_commit', 'fingerprint', 'files', 'archive_sha256', 'receiver_sha256', 'expected_current'}: die('release 顶层字段异常')
     if doc.get('schema_version') != 1 or doc.get('profile') != PROFILE: die('release schema/profile 不匹配')
     for key in ('target_commit', 'source_commit'):
         if not isinstance(doc.get(key), str) or not HEX40.fullmatch(doc[key]): die(f'{key} 必须是 40 位小写 SHA')
     for key in ('fingerprint', 'archive_sha256', 'receiver_sha256'):
         if not isinstance(doc.get(key), str) or not HEX64.fullmatch(doc[key]): die(f'{key} 必须是 64 位小写 SHA')
-    if digest(script) != doc['receiver_sha256']: die('receiver SHA 不匹配')
-    if not archive.is_file() or archive.is_symlink() or digest(archive) != doc['archive_sha256']: die('archive SHA 不匹配')
+    if digest_bytes(script_bytes) != doc['receiver_sha256']: die('receiver SHA 不匹配')
+    if digest_bytes(archive_bytes) != doc['archive_sha256']: die('archive SHA 不匹配')
     rows = doc.get('files')
     if not isinstance(rows, list) or not rows: die('release files 为空')
     expected = {}
@@ -182,8 +214,10 @@ def main():
     if not a.yes: die('缺少 --yes')
     archive = pathlib.Path(a.archive); release_path = pathlib.Path(a.release); script = pathlib.Path(__file__)
     if APP_ROOT.is_symlink(): die('受管 release root 是 symlink')
-    regular(archive, 'archive'); regular(release_path, 'release'); regular(script, 'receiver')
-    doc = unique_json(release_path); expected = validate_release(doc, archive, script)
+    archive_bytes = stable_bytes(archive, MAX_ARCHIVE_BYTES)
+    release_bytes = stable_bytes(release_path, MAX_JSON_BYTES)
+    script_bytes = stable_bytes(script, MAX_JSON_BYTES)
+    doc = unique_json(release_bytes); expected = validate_release(doc, archive_bytes, script_bytes)
     lock = release_lock()
     stage = None
     try:
@@ -192,7 +226,7 @@ def main():
         if candidate.is_symlink(): die('已有 candidate 是 symlink')
         if service.is_symlink(): die('已有 systemd unit 是 symlink')
         require_state(doc, current_state())
-        with tarfile.open(archive, 'r') as tar:
+        with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode='r:') as tar:
             seen = set()
             for member in tar.getmembers():
                 name = safe(member.name)
@@ -212,7 +246,7 @@ def main():
         # The app uses the explicit /opt/billkit/data DB argument, so no data link is needed.
         data_link = candidate / 'data'
         if data_link.is_symlink() and not data_link.exists(): data_link.unlink()
-        existing_unit = service.read_text() if service.exists() else None
+        existing_unit = stable_text(service) if service.is_file() and not service.is_symlink() else None
         if existing_unit is not None and f'Description=billkit candidate {doc["fingerprint"]}' not in existing_unit:
             die('已有 systemd unit 不属于当前 fingerprint')
         candidate_port = None
@@ -229,12 +263,12 @@ def main():
         run('systemctl', 'daemon-reload'); run('systemctl', 'enable', '--now', service.name)
         wait_health(f'http://127.0.0.1:{candidate_port}/api/health')
         require_state(doc, current_state())
-        old = CADDY.read_text(); old_sha = digest(CADDY); old_port = caddy_upstream(old); backup = None
+        old = stable_text(CADDY); old_sha = digest_bytes(old.encode()); old_port = caddy_upstream(old); backup = None
         new = old.replace(f'127.0.0.1:{old_port}', f'127.0.0.1:{candidate_port}')
         if new == old: die('未找到当前 upstream')
         backup_fd, backup_name = tempfile.mkstemp(prefix=CADDY.name + '.bak-', dir=str(CADDY.parent)); os.close(backup_fd)
         backup = pathlib.Path(backup_name); shutil.copy2(CADDY, backup)
-        write_atomic(CADDY, new); new_sha = digest(CADDY)
+        write_atomic(CADDY, new); new_sha = digest_bytes(new.encode())
         try:
             run('caddy', 'validate', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile'); run('systemctl', 'reload', 'caddy')
             wait_health('https://billkit.finlaw.cloud/api/health')
